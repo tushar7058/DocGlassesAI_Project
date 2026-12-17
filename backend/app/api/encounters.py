@@ -492,6 +492,11 @@ async def encounter_stream(websocket: WebSocket, encounter_id: UUID) -> None:
                         ).model_dump(mode="json")
                     )
                 except InvalidEncounterStateError as exc:
+                    if exc.current_status in {
+                        EncounterStatus.FINALIZING,
+                        EncounterStatus.COMPLETED,
+                    }:
+                        continue
                     await websocket.send_json(
                         StreamErrorEvent(
                             code="INVALID_ENCOUNTER_STATE",

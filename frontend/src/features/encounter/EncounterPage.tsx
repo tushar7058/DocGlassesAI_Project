@@ -269,6 +269,8 @@ export function EncounterPage() {
 
   function handleEndVisit() {
     if (!encounter) return;
+    streamClientRef.current?.close();
+    streamClientRef.current = null;
     void runAction(async () => {
       const completed = await endEncounter(encounter.encounter_id);
       if (completed.note_id) {
