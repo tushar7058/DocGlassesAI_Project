@@ -1,5 +1,6 @@
 """Document upload validation, PyMuPDF extraction, and OCR orchestration."""
 
+from collections.abc import Callable
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
@@ -26,7 +27,7 @@ class DocumentService:
         self,
         encounter_service: EncounterService,
         evidence_repository: InMemoryEvidenceRepository,
-        ocr_provider: OCRProvider,
+        ocr_provider: OCRProvider | Callable[[], OCRProvider],
         max_document_bytes: int,
         max_pdf_pages: int,
     ) -> None:
@@ -35,6 +36,11 @@ class DocumentService:
         self._ocr_provider = ocr_provider
         self._max_document_bytes = max_document_bytes
         self._max_pdf_pages = max_pdf_pages
+
+    def _get_provider(self) -> OCRProvider:
+        if callable(self._ocr_provider):
+            return self._ocr_provider()
+        return self._ocr_provider
 
     @property
     def max_document_bytes(self) -> int:
@@ -86,13 +92,13 @@ class DocumentService:
                 model_version = fitz.__version__
                 confidence = None
             else:
-                ocr_res = self._ocr_provider.extract_text(document_bytes, verified_mime)
+                ocr_res = self._get_provider().extract_text(document_bytes, verified_mime)
                 combined_text = ocr_res.text
                 provider_name = ocr_res.provider
                 model_version = ocr_res.model_version
                 confidence = ocr_res.confidence
         else:
-            ocr_res = self._ocr_provider.extract_text(document_bytes, verified_mime)
+            ocr_res = self._get_provider().extract_text(document_bytes, verified_mime)
             combined_text = ocr_res.text
             pages = ocr_res.pages
             page_texts = [{"page": 1, "text": combined_text}]

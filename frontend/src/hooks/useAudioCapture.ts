@@ -9,8 +9,8 @@ export type MicPermissionState =
 
 export interface UseAudioCaptureOptions {
   isActive: boolean;
-  onAudioChunk: (sequence: number, base64Data: string) => void;
-  onAudioStart?: () => void;
+  onAudioChunk: (sequence: number, base64Data: string, encoding: string) => void;
+  onAudioStart?: (encoding: string) => void;
   onAudioStop?: () => void;
 }
 
@@ -41,6 +41,7 @@ export function useAudioCapture({
 
   const streamRef = useRef<MediaStream | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
+  const intervalRef = useRef<number | null>(null);
   const sequenceRef = useRef(0);
 
   const onChunkRef = useRef(onAudioChunk);
@@ -51,6 +52,10 @@ export function useAudioCapture({
   onStopRef.current = onAudioStop;
 
   const stopAudio = useCallback(() => {
+    if (intervalRef.current !== null) {
+      window.clearInterval(intervalRef.current);
+      intervalRef.current = null;
+    }
     if (recorderRef.current && recorderRef.current.state !== 'inactive') {
       try {
         recorderRef.current.stop();
@@ -105,21 +110,38 @@ export function useAudioCapture({
         }
         streamRef.current = mediaStream;
         setPermissionState('granted');
-        onStartRef.current?.();
 
         const recorder = new MediaRecorder(mediaStream);
         recorderRef.current = recorder;
+        const mimeEncoding = (recorder.mimeType || 'audio/webm')
+          .split(';')[0]
+          .trim() || 'audio/webm';
+        onStartRef.current?.(mimeEncoding);
 
         recorder.ondataavailable = (event: BlobEvent) => {
           if (!event.data || event.data.size === 0) return;
           const seq = sequenceRef.current;
           sequenceRef.current += 1;
+          const chunkEncoding =
+            (event.data.type || mimeEncoding).split(';')[0].trim() || mimeEncoding;
           void blobToBase64(event.data).then((encoded) => {
-            onChunkRef.current(seq, encoded);
+            onChunkRef.current(seq, encoded, chunkEncoding);
           });
         };
 
-        recorder.start(1500);
+        // Restarting MediaRecorder per 2s window ensures each chunk has a standalone container header.
+        const cycleMs = 2000;
+        intervalRef.current = window.setInterval(() => {
+          if (cancelled || recorder.state !== 'recording') return;
+          try {
+            recorder.stop();
+            recorder.start();
+          } catch {
+            // Ignore transient recorder restart errors during teardown.
+          }
+        }, cycleMs);
+
+        recorder.start();
       })
       .catch((error: unknown) => {
         if (cancelled) return;

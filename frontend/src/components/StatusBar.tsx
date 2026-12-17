@@ -1,4 +1,5 @@
 import { HealthIndicator } from './HealthIndicator';
+import { ProviderStatusBar } from './ProviderStatusBar';
 import { VisitControls } from './VisitControls';
 import type { EncounterStatus } from '../types/encounter';
 
@@ -29,8 +30,11 @@ export function StatusBar({
         onResumeVisit={onResumeVisit}
         onEndVisit={onEndVisit}
       />
-      <div className="status-bar__health">
-        <HealthIndicator />
+      <div className="status-bar__right">
+        <ProviderStatusBar />
+        <div className="status-bar__health">
+          <HealthIndicator />
+        </div>
       </div>
     </footer>
   );

@@ -25,7 +25,11 @@ from app.core.media_validation import (
     read_upload_bounded,
 )
 from app.orchestration.suggestion_orchestrator import SuggestionOrchestrator
-from app.schemas.encounter import EncounterCreateRequest, EncounterResponse
+from app.schemas.encounter import (
+    EncounterCreateRequest,
+    EncounterResponse,
+    EncounterStatus,
+)
 from app.schemas.evidence import EvidenceResponse, ImageCaptureSource
 from app.schemas.note import NotePatchRequest, NoteResponse
 from app.schemas.stream import (
@@ -127,8 +131,22 @@ def end_encounter(
     note_service: Annotated[NoteService, Depends(get_note_service)],
 ) -> EncounterResponse:
     """Finalize and complete an active or paused encounter and generate note draft."""
-    service.end_encounter(encounter_id)
+    current = service.get_encounter(encounter_id)
+    if current.status == EncounterStatus.COMPLETED:
+        if current.note_id is not None:
+            return current
+        note = note_service.generate_note_for_encounter(encounter_id)
+        return service.attach_note_id(encounter_id, note.note_id)
+
+    if current.status not in {EncounterStatus.ACTIVE, EncounterStatus.PAUSED}:
+        raise InvalidEncounterStateError(
+            encounter_id=encounter_id,
+            current_status=current.status,
+            action="end",
+        )
+
     note = note_service.generate_note_for_encounter(encounter_id)
+    service.end_encounter(encounter_id)
     return service.attach_note_id(encounter_id, note.note_id)
 
 

@@ -132,24 +132,27 @@ export function EncounterPage() {
     };
   }, [encounterId, isEncounterActive, handleStreamEvent]);
 
-  const handleAudioStart = useCallback(() => {
+  const handleAudioStart = useCallback((encoding: string) => {
     streamClientRef.current?.sendJson({
       type: 'audio.start',
       sample_rate: 16000,
-      encoding: 'pcm_s16le',
+      encoding,
       channels: 1,
     });
   }, []);
 
-  const handleAudioChunk = useCallback((sequence: number, data: string) => {
-    streamClientRef.current?.sendJson({
-      type: 'audio.chunk',
-      sequence,
-      timestamp: new Date().toISOString(),
-      encoding: 'pcm_s16le',
-      data,
-    });
-  }, []);
+  const handleAudioChunk = useCallback(
+    (sequence: number, data: string, encoding: string) => {
+      streamClientRef.current?.sendJson({
+        type: 'audio.chunk',
+        sequence,
+        timestamp: new Date().toISOString(),
+        encoding,
+        data,
+      });
+    },
+    []
+  );
 
   const handleAudioStop = useCallback(() => {
     streamClientRef.current?.sendJson({ type: 'audio.stop' });

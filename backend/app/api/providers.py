@@ -1,8 +1,9 @@
-"""Provider readiness router."""
+"""Provider readiness and runtime switching router."""
 
 from fastapi import APIRouter, Request
 
-from app.schemas.providers import ProvidersResponse, ProviderStatus
+from app.providers.registry import ProviderRegistry
+from app.schemas.providers import ProvidersPatchRequest, ProvidersResponse
 
 router = APIRouter(prefix="/api/v1", tags=["providers"])
 
@@ -10,12 +11,22 @@ router = APIRouter(prefix="/api/v1", tags=["providers"])
 @router.get("/providers", response_model=ProvidersResponse)
 def get_providers(request: Request) -> ProvidersResponse:
     """Return provider readiness without exposing secrets or local paths."""
-    stt_provider = request.app.state.stt_provider
-    stt_status = "ready" if stt_provider.is_ready() else "unavailable"
+    registry: ProviderRegistry = request.app.state.provider_registry
+    return ProvidersResponse.model_validate(registry.status_snapshot())
 
-    return ProvidersResponse(
-        stt=ProviderStatus(name=stt_provider.name, status=stt_status),
-        vision=ProviderStatus(name="mock-vision", status="ready"),
-        ocr=ProviderStatus(name="mock", status="ready"),
-        llm=ProviderStatus(name="mock", status="ready"),
+
+@router.patch("/providers", response_model=ProvidersResponse)
+def update_providers(
+    payload: ProvidersPatchRequest,
+    request: Request,
+) -> ProvidersResponse:
+    """Switch active provider profile or individual modality providers at runtime."""
+    registry: ProviderRegistry = request.app.state.provider_registry
+    registry.configure(
+        profile=payload.profile,
+        stt=payload.stt,
+        vision=payload.vision,
+        ocr=payload.ocr,
+        llm=payload.llm,
     )
+    return ProvidersResponse.model_validate(registry.status_snapshot())

@@ -62,8 +62,15 @@ def test_invalid_state_transition_returns_structured_409() -> None:
     assert pause_resp.json()["error"]["code"] == "INVALID_ENCOUNTER_STATE"
 
     client.post(f"/api/v1/encounters/{encounter_id}/start")
-    client.post(f"/api/v1/encounters/{encounter_id}/end")
+    first_end = client.post(f"/api/v1/encounters/{encounter_id}/end")
+    assert first_end.status_code == 200
 
+    # Repeated end is idempotent and returns the completed encounter with note_id
     repeat_end_resp = client.post(f"/api/v1/encounters/{encounter_id}/end")
-    assert repeat_end_resp.status_code == 409
-    assert repeat_end_resp.json()["error"]["code"] == "INVALID_ENCOUNTER_STATE"
+    assert repeat_end_resp.status_code == 200
+    assert repeat_end_resp.json()["note_id"] == first_end.json()["note_id"]
+
+    # Pausing a completed encounter is rejected with 409 INVALID_ENCOUNTER_STATE
+    pause_completed = client.post(f"/api/v1/encounters/{encounter_id}/pause")
+    assert pause_completed.status_code == 409
+    assert pause_completed.json()["error"]["code"] == "INVALID_ENCOUNTER_STATE"

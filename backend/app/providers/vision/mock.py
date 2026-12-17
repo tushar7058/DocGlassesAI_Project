@@ -11,6 +11,9 @@ class MockVisionProvider:
     name = "mock-vision"
     model_version = "mock-v0"
 
+    def is_ready(self) -> bool:
+        return True
+
     def describe_image(
         self,
         image_bytes: bytes,

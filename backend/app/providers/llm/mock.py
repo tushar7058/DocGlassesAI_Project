@@ -12,6 +12,9 @@ class MockLanguageModelProvider:
 
     name = "mock"
 
+    def is_ready(self) -> bool:
+        return True
+
     def generate_follow_up_question(
         self, snapshot: ContextSnapshot
     ) -> SuggestionDraft | None:

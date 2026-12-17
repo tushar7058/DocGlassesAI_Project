@@ -532,3 +532,54 @@ body {
   display: flex;
   gap: 0.625rem;
 }
+
+.status-bar__right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.provider-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.625rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 0.375rem;
+  padding: 0.45rem 0.75rem;
+  background-color: #f8fafc;
+  font-size: 0.8125rem;
+}
+
+.provider-bar__select {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  font-weight: 600;
+}
+
+.provider-bar__select select {
+  font: inherit;
+  padding: 0.2rem 0.4rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 0.25rem;
+  background-color: #ffffff;
+}
+
+.provider-bar__summary {
+  color: #475569;
+}
+
+.provider-bar__cloud-notice {
+  background-color: #fef3c7;
+  border: 1px solid #f59e0b;
+  color: #92400e;
+  padding: 0.15rem 0.45rem;
+  border-radius: 0.25rem;
+  font-weight: 600;
+}
+
+.provider-bar--error {
+  color: #b91c1c;
+}

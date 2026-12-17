@@ -1,5 +1,6 @@
 """Clinical note composition, clinician review updates, and Markdown export."""
 
+from collections.abc import Callable
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
@@ -27,18 +28,23 @@ class NoteService:
         encounter_service: EncounterService,
         context_manager: ContextManager,
         note_repository: InMemoryNoteRepository,
-        llm_provider: LanguageModelProvider,
+        llm_provider: LanguageModelProvider | Callable[[], LanguageModelProvider],
     ) -> None:
         self._encounter_service = encounter_service
         self._context_manager = context_manager
         self._note_repository = note_repository
         self._llm_provider = llm_provider
 
+    def _get_provider(self) -> LanguageModelProvider:
+        if callable(self._llm_provider):
+            return self._llm_provider()
+        return self._llm_provider
+
     def generate_note_for_encounter(self, encounter_id: UUID) -> NoteResponse:
         """Compose and store an evidence-only note draft for an encounter."""
         self._encounter_service.get_encounter(encounter_id)
         snapshot = self._context_manager.build_snapshot(encounter_id)
-        draft = self._llm_provider.compose_note(snapshot)
+        draft = self._get_provider().compose_note(snapshot)
 
         valid_ids = set(snapshot.active_evidence_ids)
         for section, ref_ids in draft.evidence_map.items():

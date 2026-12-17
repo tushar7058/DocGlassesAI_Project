@@ -29,7 +29,7 @@ class SuggestionOrchestrator:
         encounter_service: EncounterService,
         context_manager: ContextManager,
         suggestion_repository: InMemorySuggestionRepository,
-        llm_provider: LanguageModelProvider,
+        llm_provider: LanguageModelProvider | Callable[[], LanguageModelProvider],
         debounce_seconds: float = 0.5,
         timeout_seconds: float = 10.0,
     ) -> None:
@@ -41,6 +41,11 @@ class SuggestionOrchestrator:
         self._timeout_seconds = timeout_seconds
         self._semaphore = asyncio.Semaphore(1)
         self._pending_tasks: dict[UUID, asyncio.Task[None]] = {}
+
+    def _get_provider(self) -> LanguageModelProvider:
+        if callable(self._llm_provider):
+            return self._llm_provider()
+        return self._llm_provider
 
     def list_suggestions(self, encounter_id: UUID) -> list[SuggestionResponse]:
         """Return stored suggestions for an existing encounter."""
@@ -67,7 +72,7 @@ class SuggestionOrchestrator:
             try:
                 draft = await asyncio.wait_for(
                     asyncio.to_thread(
-                        self._llm_provider.generate_follow_up_question, snapshot
+                        self._get_provider().generate_follow_up_question, snapshot
                     ),
                     timeout=self._timeout_seconds,
                 )

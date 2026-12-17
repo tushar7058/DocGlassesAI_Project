@@ -9,6 +9,9 @@ class MockOCRProvider:
     name = "mock-ocr"
     model_version = "mock-ocr-v0"
 
+    def is_ready(self) -> bool:
+        return True
+
     def extract_text(self, document_bytes: bytes, mime_type: str) -> OCRResult:
         size_kb = max(1, round(len(document_bytes) / 1024))
         return OCRResult(

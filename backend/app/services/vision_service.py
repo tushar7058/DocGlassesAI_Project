@@ -1,5 +1,6 @@
 """Image upload validation and vision observation orchestration."""
 
+from collections.abc import Callable
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
@@ -23,13 +24,18 @@ class VisionService:
         self,
         encounter_service: EncounterService,
         evidence_repository: InMemoryEvidenceRepository,
-        vision_provider: VisionProvider,
+        vision_provider: VisionProvider | Callable[[], VisionProvider],
         max_image_bytes: int,
     ) -> None:
         self._encounter_service = encounter_service
         self._evidence_repository = evidence_repository
         self._vision_provider = vision_provider
         self._max_image_bytes = max_image_bytes
+
+    def _get_provider(self) -> VisionProvider:
+        if callable(self._vision_provider):
+            return self._vision_provider()
+        return self._vision_provider
 
     @property
     def max_image_bytes(self) -> int:
@@ -59,7 +65,7 @@ class VisionService:
             max_bytes=self._max_image_bytes,
         )
 
-        observation = self._vision_provider.describe_image(
+        observation = self._get_provider().describe_image(
             image_bytes=image_bytes,
             mime_type=verified_mime,
             source=source.value,

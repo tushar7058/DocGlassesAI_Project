@@ -9,17 +9,13 @@ from app.api.health import router as health_router
 from app.api.providers import router as providers_router
 from app.core.config import get_settings
 from app.core.media_validation import InvalidMediaTypeError, PayloadTooLargeError
+from app.orchestration.inference_coordinator import InferenceCoordinator
 from app.orchestration.suggestion_orchestrator import (
     InvalidModelOutputError,
     ProviderTimeoutError,
     SuggestionOrchestrator,
 )
-from app.providers.llm.mock import MockLanguageModelProvider
-from app.providers.ocr.mock import MockOCRProvider
-from app.providers.stt.base import SpeechToTextProvider
-from app.providers.stt.faster_whisper import FasterWhisperProvider
-from app.providers.stt.mock import MockSpeechToTextProvider
-from app.providers.vision.mock import MockVisionProvider
+from app.providers.registry import ProviderRegistry
 from app.schemas.error import ErrorDetail, ErrorResponse
 from app.services.context_manager import ContextManager
 from app.services.document_service import DocumentService
@@ -37,12 +33,6 @@ from app.storage.note_repository import InMemoryNoteRepository
 from app.storage.suggestion_repository import InMemorySuggestionRepository
 
 
-def _build_stt_provider(provider_name: str) -> SpeechToTextProvider:
-    if provider_name.strip().lower() == "faster_whisper":
-        return FasterWhisperProvider()
-    return MockSpeechToTextProvider()
-
-
 def create_app() -> FastAPI:
     """Create and configure the FastAPI application."""
     settings = get_settings()
@@ -53,36 +43,39 @@ def create_app() -> FastAPI:
         description="Local-first synthetic clinical consultation simulator API.",
     )
 
+    provider_registry = ProviderRegistry(settings)
+    inference_coordinator = InferenceCoordinator(
+        sequential=settings.sequential_inference
+    )
+
     encounter_service = EncounterService(InMemoryEncounterRepository())
     evidence_repository = InMemoryEvidenceRepository()
-    stt_provider = _build_stt_provider(settings.stt_provider)
     vision_service = VisionService(
         encounter_service=encounter_service,
         evidence_repository=evidence_repository,
-        vision_provider=MockVisionProvider(),
+        vision_provider=lambda: provider_registry.vision,
         max_image_bytes=settings.max_image_bytes,
     )
     document_service = DocumentService(
         encounter_service=encounter_service,
         evidence_repository=evidence_repository,
-        ocr_provider=MockOCRProvider(),
+        ocr_provider=lambda: provider_registry.ocr,
         max_document_bytes=settings.max_document_bytes,
         max_pdf_pages=settings.max_pdf_pages,
     )
     transcription_service = TranscriptionService(
         encounter_service=encounter_service,
         evidence_repository=evidence_repository,
-        stt_provider=stt_provider,
+        stt_provider=lambda: provider_registry.stt,
         max_audio_chunk_bytes=settings.max_audio_chunk_bytes,
     )
     context_manager = ContextManager(evidence_repository)
     suggestion_repository = InMemorySuggestionRepository()
-    llm_provider = MockLanguageModelProvider()
     suggestion_orchestrator = SuggestionOrchestrator(
         encounter_service=encounter_service,
         context_manager=context_manager,
         suggestion_repository=suggestion_repository,
-        llm_provider=llm_provider,
+        llm_provider=lambda: provider_registry.llm,
         debounce_seconds=settings.suggestion_debounce_seconds,
         timeout_seconds=settings.llm_timeout_seconds,
     )
@@ -90,13 +83,14 @@ def create_app() -> FastAPI:
         encounter_service=encounter_service,
         context_manager=context_manager,
         note_repository=InMemoryNoteRepository(),
-        llm_provider=llm_provider,
+        llm_provider=lambda: provider_registry.llm,
     )
 
+    app.state.provider_registry = provider_registry
+    app.state.inference_coordinator = inference_coordinator
     app.state.encounter_service = encounter_service
     app.state.vision_service = vision_service
     app.state.document_service = document_service
-    app.state.stt_provider = stt_provider
     app.state.transcription_service = transcription_service
     app.state.context_manager = context_manager
     app.state.suggestion_orchestrator = suggestion_orchestrator

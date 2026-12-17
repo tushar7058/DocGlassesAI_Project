@@ -1,8 +1,17 @@
 """Application configuration loaded from environment variables."""
 
 from functools import lru_cache
+from pathlib import Path
+from typing import Literal
 
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+ModelProfile = Literal["mock", "local", "cloud"]
+
+_BACKEND_DIR = Path(__file__).resolve().parents[2]
+_REPO_ROOT_DIR = _BACKEND_DIR.parent
+_ENV_FILES = (str(_REPO_ROOT_DIR / ".env"), str(_BACKEND_DIR / ".env"))
 
 
 class Settings(BaseSettings):
@@ -18,12 +27,40 @@ class Settings(BaseSettings):
     max_document_bytes: int = 10 * 1024 * 1024
     max_pdf_pages: int = 10
     max_audio_chunk_bytes: int = 512 * 1024
-    stt_provider: str = "mock"
+
+    # Provider switching: profile sets defaults; per-modality values override if set.
+    model_profile: ModelProfile = "mock"
+    stt_provider: str | None = None
+    vision_provider: str | None = None
+    ocr_provider: str | None = None
+    llm_provider: str | None = None
+
+    # Local model settings (Ollama / faster-whisper / Tesseract)
+    ollama_base_url: str = "http://127.0.0.1:11434"
+    ollama_vision_model: str = "qwen2.5vl:3b"
+    ollama_llm_model: str = "qwen2.5:1.5b"
+    faster_whisper_model: str = "base"
+
+    # Cloud model settings (Deepgram STT + Google Gemini Vision/OCR/LLM)
+    google_api_key: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("GOOGLE_API_KEY", "GEMINI_API_KEY"),
+    )
+    gemini_model: str = "gemini-2.5-flash"
+    gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta"
+    deepgram_api_key: str | None = None
+    deepgram_model: str = "nova-2"
+    deepgram_base_url: str = "https://api.deepgram.com/v1"
+
+    # Orchestration & resource limits
+    sequential_inference: bool = True
     suggestion_debounce_seconds: float = 0.5
-    llm_timeout_seconds: float = 10.0
+    llm_timeout_seconds: float = 30.0
+    vision_timeout_seconds: float = 30.0
+    stt_timeout_seconds: float = 20.0
 
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=_ENV_FILES,
         env_file_encoding="utf-8",
         extra="ignore",
     )

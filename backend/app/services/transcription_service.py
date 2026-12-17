@@ -2,6 +2,7 @@
 
 import base64
 import binascii
+from collections.abc import Callable
 from datetime import UTC, datetime
 from threading import Lock
 from uuid import UUID, uuid4
@@ -26,7 +27,7 @@ class TranscriptionService:
         self,
         encounter_service: EncounterService,
         evidence_repository: InMemoryEvidenceRepository,
-        stt_provider: SpeechToTextProvider,
+        stt_provider: SpeechToTextProvider | Callable[[], SpeechToTextProvider],
         max_audio_chunk_bytes: int,
     ) -> None:
         self._encounter_service = encounter_service
@@ -35,6 +36,11 @@ class TranscriptionService:
         self._max_audio_chunk_bytes = max_audio_chunk_bytes
         self._seen_sequences: dict[UUID, set[int]] = {}
         self._lock = Lock()
+
+    def _get_provider(self) -> SpeechToTextProvider:
+        if callable(self._stt_provider):
+            return self._stt_provider()
+        return self._stt_provider
 
     def process_audio_chunk(
         self,
@@ -77,7 +83,7 @@ class TranscriptionService:
                 return None
             seen.add(sequence)
 
-        result = self._stt_provider.transcribe_chunk(
+        result = self._get_provider().transcribe_chunk(
             audio_bytes=audio_bytes,
             sequence=sequence,
             sample_rate=sample_rate,
