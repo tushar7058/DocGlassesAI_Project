@@ -73,16 +73,24 @@ class Settings(BaseSettings):
     stt_timeout_seconds: float = 20.0
 
     # Doctor Google Sign-In & session settings
-    google_client_id: str | None = None
+    google_client_id: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("GOOGLE_CLIENT_ID", "GOOGLE_OAUTH_CLIENT_ID"),
+    )
     auth_secret_key: str = "dev-insecure-change-me-in-production"
     auth_required: bool = False
     session_ttl_seconds: int = 86400
 
-    # Google Gmail SMTP report delivery settings
-    email_provider: Literal["mock", "gmail_smtp"] = "mock"
+    # Google Gmail report delivery settings (mock | gmail_smtp | gmail_oauth)
+    email_provider: Literal["mock", "gmail_smtp", "gmail_oauth"] = "mock"
     gmail_smtp_user: str | None = None
     gmail_smtp_app_password: str | None = None
     gmail_from_name: str = "DocLens AI"
+    google_oauth_client_id: str | None = None
+    google_oauth_client_secret: str | None = None
+    google_oauth_token_file: str = "token.json"
+    google_oauth_refresh_token: str | None = None
+    owner_email: str | None = None
 
     model_config = SettingsConfigDict(
         env_file=_ENV_FILES,

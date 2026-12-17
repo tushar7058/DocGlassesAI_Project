@@ -32,10 +32,18 @@ services:
       - key: AUTH_REQUIRED
         value: "true"
       - key: EMAIL_PROVIDER
-        value: gmail_smtp
+        value: gmail_oauth
       - key: GMAIL_SMTP_USER
         sync: false
       - key: GMAIL_SMTP_APP_PASSWORD
+        sync: false
+      - key: GOOGLE_OAUTH_CLIENT_ID
+        sync: false
+      - key: GOOGLE_OAUTH_CLIENT_SECRET
+        sync: false
+      - key: GOOGLE_OAUTH_REFRESH_TOKEN
+        sync: false
+      - key: OWNER_EMAIL
         sync: false
       - key: GMAIL_FROM_NAME
         value: DocLens AI

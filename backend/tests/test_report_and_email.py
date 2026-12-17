@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import httpx
 import pymupdf
 from fastapi.testclient import TestClient
 
@@ -128,3 +129,64 @@ def test_gmail_smtp_uses_starttls_and_attaches_pdf(monkeypatch) -> None:
         "subject": "DocLens AI Consultation Report — Patient DEMO-PAT-909",
         "attachments": ["consultation-report-DEMO-PAT-909.pdf"],
     } in sent_calls
+
+
+def test_gmail_oauth_refreshes_token_and_sends_pdf() -> None:
+    calls: list[dict[str, object]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if str(request.url) == "https://oauth2.googleapis.com/token":
+            calls.append({"token_refresh": True})
+            return httpx.Response(200, json={"access_token": "fresh-access-tok"})
+        if str(request.url) == "https://gmail.googleapis.com/gmail/v1/users/me/messages/send":
+            calls.append(
+                {
+                    "gmail_send": True,
+                    "auth": request.headers.get("Authorization"),
+                    "has_raw": b'"raw"' in request.content,
+                }
+            )
+            return httpx.Response(200, json={"id": "msg-123"})
+        return httpx.Response(404)
+
+    settings = Settings(
+        _env_file=None,
+        email_provider="gmail_oauth",
+        google_oauth_client_id="oauth-cid",
+        google_oauth_client_secret="oauth-csecret",
+        google_oauth_refresh_token="refresh-tok",
+        owner_email="owner@example.com",
+    )
+    app = create_app()
+    app.state.email_service = EmailService(
+        settings,
+        http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+    client = TestClient(app)
+    token, _ = app.state.auth_service.create_session_token(
+        DoctorProfile(email="dr.oauth@example.com", name="Dr. OAuth")
+    )
+    headers = {"Authorization": f"Bearer {token}"}
+
+    created = client.post(
+        "/api/v1/encounters",
+        json={"patient_id": "DEMO-PAT-321"},
+        headers=headers,
+    )
+    enc_id = created.json()["encounter_id"]
+    client.post(f"/api/v1/encounters/{enc_id}/start", headers=headers)
+    ended = client.post(f"/api/v1/encounters/{enc_id}/end", headers=headers)
+    assert ended.status_code == 200
+    assert {"token_refresh": True} in calls
+    assert {
+        "gmail_send": True,
+        "auth": "Bearer fresh-access-tok",
+        "has_raw": True,
+    } in calls
+
+
+def test_google_oauth_client_id_alias_populates_google_client_id(monkeypatch) -> None:
+    monkeypatch.delenv("GOOGLE_CLIENT_ID", raising=False)
+    monkeypatch.setenv("GOOGLE_OAUTH_CLIENT_ID", "alias-oauth-client-id")
+    settings = Settings(_env_file=None)
+    assert settings.google_client_id == "alias-oauth-client-id"
