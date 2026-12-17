@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CameraPanel } from '../../components/CameraPanel';
+import { NoteEditor } from '../../components/NoteEditor';
 import { ObservationPanel } from '../../components/ObservationPanel';
 import { StatusBar } from '../../components/StatusBar';
 import { SuggestionPanel } from '../../components/SuggestionPanel';
@@ -16,10 +17,16 @@ import {
   uploadEncounterDocument,
   uploadEncounterImage,
 } from '../../services/mediaClient';
+import {
+  exportNoteMarkdown,
+  fetchNote,
+  updateNote,
+} from '../../services/noteClient';
 import { EncounterStreamClient } from '../../services/streamClient';
 import { generateSuggestion } from '../../services/suggestionClient';
 import type { Encounter } from '../../types/encounter';
 import type { EvidenceRecord, ImageCaptureSource } from '../../types/evidence';
+import type { NotePatchPayload, NoteRecord } from '../../types/note';
 import type { SuggestionRecord } from '../../types/suggestion';
 import type {
   StreamConnectionState,
@@ -51,11 +58,13 @@ export function EncounterPage() {
   const [observations, setObservations] = useState<EvidenceRecord[]>([]);
   const [segments, setSegments] = useState<TranscriptSegment[]>([]);
   const [suggestions, setSuggestions] = useState<SuggestionRecord[]>([]);
+  const [note, setNote] = useState<NoteRecord | null>(null);
   const [streamState, setStreamState] =
     useState<StreamConnectionState>('disconnected');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isUploadingImage, setIsUploadingImage] = useState(false);
   const [isGeneratingSuggestion, setIsGeneratingSuggestion] = useState(false);
+  const [isSavingNote, setIsSavingNote] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<RightTab>('transcript');
 
@@ -179,6 +188,7 @@ export function EncounterPage() {
         setObservations([]);
         setSegments([]);
         setSuggestions([]);
+        setNote(null);
       }
     } catch (error: unknown) {
       const message =
@@ -211,7 +221,50 @@ export function EncounterPage() {
 
   function handleEndVisit() {
     if (!encounter) return;
-    void runAction(() => endEncounter(encounter.encounter_id));
+    void runAction(async () => {
+      const completed = await endEncounter(encounter.encounter_id);
+      if (completed.note_id) {
+        const draft = await fetchNote(completed.encounter_id);
+        setNote(draft);
+        setActiveTab('note');
+      }
+      return completed;
+    });
+  }
+
+  async function handleSaveNote(payload: NotePatchPayload) {
+    if (!encounter) return;
+    setIsSavingNote(true);
+    setErrorMessage(null);
+    try {
+      const updated = await updateNote(encounter.encounter_id, payload);
+      setNote(updated);
+    } catch (error: unknown) {
+      setErrorMessage(
+        error instanceof Error ? error.message : 'Failed to save clinical note.'
+      );
+    } finally {
+      setIsSavingNote(false);
+    }
+  }
+
+  async function handleExportMarkdown() {
+    if (!encounter) return;
+    setErrorMessage(null);
+    try {
+      const markdown = await exportNoteMarkdown(encounter.encounter_id);
+      const blob = new Blob([markdown], { type: 'text/markdown;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `encounter-${encounter.encounter_id}.md`;
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (error: unknown) {
+      setErrorMessage(
+        error instanceof Error ? error.message : 'Failed to export Markdown.'
+      );
+    }
   }
 
   async function handleSubmitImage(
@@ -388,11 +441,12 @@ export function EncounterPage() {
               />
             )}
             {activeTab === 'note' && (
-              <div className="panel__placeholder">
-                <p>
-                  Editable clinical note draft will appear here in Milestone 6.
-                </p>
-              </div>
+              <NoteEditor
+                note={note}
+                isSaving={isSavingNote}
+                onSaveNote={handleSaveNote}
+                onExportMarkdown={handleExportMarkdown}
+              />
             )}
           </div>
         </section>

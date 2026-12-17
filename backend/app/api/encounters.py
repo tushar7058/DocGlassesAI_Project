@@ -1,7 +1,7 @@
 """Encounter lifecycle and evidence REST API router."""
 
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import (
@@ -9,7 +9,9 @@ from fastapi import (
     Depends,
     File,
     Form,
+    Query,
     Request,
+    Response,
     UploadFile,
     WebSocket,
     WebSocketDisconnect,
@@ -25,6 +27,7 @@ from app.core.media_validation import (
 from app.orchestration.suggestion_orchestrator import SuggestionOrchestrator
 from app.schemas.encounter import EncounterCreateRequest, EncounterResponse
 from app.schemas.evidence import EvidenceResponse, ImageCaptureSource
+from app.schemas.note import NotePatchRequest, NoteResponse
 from app.schemas.stream import (
     AudioChunkEvent,
     AudioStartEvent,
@@ -40,6 +43,7 @@ from app.services.encounter_service import (
     EncounterService,
     InvalidEncounterStateError,
 )
+from app.services.note_service import NoteService
 from app.services.transcription_service import TranscriptionService
 from app.services.vision_service import VisionService
 
@@ -64,6 +68,11 @@ def get_document_service(request: Request) -> DocumentService:
 def get_suggestion_orchestrator(request: Request) -> SuggestionOrchestrator:
     """Resolve the application-scoped SuggestionOrchestrator."""
     return request.app.state.suggestion_orchestrator
+
+
+def get_note_service(request: Request) -> NoteService:
+    """Resolve the application-scoped NoteService."""
+    return request.app.state.note_service
 
 
 @router.post("", response_model=EncounterResponse, status_code=status.HTTP_201_CREATED)
@@ -115,9 +124,12 @@ def resume_encounter(
 def end_encounter(
     encounter_id: UUID,
     service: Annotated[EncounterService, Depends(get_encounter_service)],
+    note_service: Annotated[NoteService, Depends(get_note_service)],
 ) -> EncounterResponse:
-    """Finalize and complete an active or paused encounter."""
-    return service.end_encounter(encounter_id)
+    """Finalize and complete an active or paused encounter and generate note draft."""
+    service.end_encounter(encounter_id)
+    note = note_service.generate_note_for_encounter(encounter_id)
+    return service.attach_note_id(encounter_id, note.note_id)
 
 
 @router.post(
@@ -195,6 +207,43 @@ async def create_encounter_suggestion(
 ) -> SuggestionResponse | None:
     """Generate a new evidence-grounded follow-up question for an active encounter."""
     return await orchestrator.generate_suggestion(encounter_id)
+
+
+@router.get("/{encounter_id}/note", response_model=NoteResponse)
+def get_encounter_note(
+    encounter_id: UUID,
+    note_service: Annotated[NoteService, Depends(get_note_service)],
+) -> NoteResponse:
+    """Return the generated clinical note draft for an encounter."""
+    return note_service.get_note(encounter_id)
+
+
+@router.patch("/{encounter_id}/note", response_model=NoteResponse)
+def update_encounter_note(
+    encounter_id: UUID,
+    payload: NotePatchRequest,
+    note_service: Annotated[NoteService, Depends(get_note_service)],
+) -> NoteResponse:
+    """Update clinician-edited note fields and review status."""
+    return note_service.update_note(encounter_id, payload)
+
+
+@router.get("/{encounter_id}/export")
+def export_encounter_note(
+    encounter_id: UUID,
+    note_service: Annotated[NoteService, Depends(get_note_service)],
+    format: Annotated[Literal["md"], Query()] = "md",
+) -> Response:
+    """Export the clinical note draft as Markdown."""
+    _ = format
+    markdown = note_service.export_markdown(encounter_id)
+    return Response(
+        content=markdown,
+        media_type="text/markdown; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="encounter-{encounter_id}.md"'
+        },
+    )
 
 
 @router.websocket("/{encounter_id}/stream")

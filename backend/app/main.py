@@ -28,10 +28,12 @@ from app.services.encounter_service import (
     EncounterService,
     InvalidEncounterStateError,
 )
+from app.services.note_service import NoteNotFoundError, NoteService
 from app.services.transcription_service import TranscriptionService
 from app.services.vision_service import VisionService
 from app.storage.encounter_repository import InMemoryEncounterRepository
 from app.storage.evidence_repository import InMemoryEvidenceRepository
+from app.storage.note_repository import InMemoryNoteRepository
 from app.storage.suggestion_repository import InMemorySuggestionRepository
 
 
@@ -75,13 +77,20 @@ def create_app() -> FastAPI:
     )
     context_manager = ContextManager(evidence_repository)
     suggestion_repository = InMemorySuggestionRepository()
+    llm_provider = MockLanguageModelProvider()
     suggestion_orchestrator = SuggestionOrchestrator(
         encounter_service=encounter_service,
         context_manager=context_manager,
         suggestion_repository=suggestion_repository,
-        llm_provider=MockLanguageModelProvider(),
+        llm_provider=llm_provider,
         debounce_seconds=settings.suggestion_debounce_seconds,
         timeout_seconds=settings.llm_timeout_seconds,
+    )
+    note_service = NoteService(
+        encounter_service=encounter_service,
+        context_manager=context_manager,
+        note_repository=InMemoryNoteRepository(),
+        llm_provider=llm_provider,
     )
 
     app.state.encounter_service = encounter_service
@@ -91,6 +100,7 @@ def create_app() -> FastAPI:
     app.state.transcription_service = transcription_service
     app.state.context_manager = context_manager
     app.state.suggestion_orchestrator = suggestion_orchestrator
+    app.state.note_service = note_service
 
     app.add_middleware(
         CORSMiddleware,
@@ -169,6 +179,18 @@ def create_app() -> FastAPI:
         )
         return JSONResponse(
             status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+            content=body.model_dump(),
+        )
+
+    @app.exception_handler(NoteNotFoundError)
+    async def handle_note_not_found(
+        _request: Request, exc: NoteNotFoundError
+    ) -> JSONResponse:
+        body = ErrorResponse(
+            error=ErrorDetail(code="NOTE_NOT_FOUND", message=str(exc))
+        )
+        return JSONResponse(
+            status_code=status.HTTP_404_NOT_FOUND,
             content=body.model_dump(),
         )
 

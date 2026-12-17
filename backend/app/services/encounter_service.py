@@ -104,6 +104,12 @@ class EncounterService:
         )
         return self._repository.save(completed)
 
+    def attach_note_id(self, encounter_id: UUID, note_id: UUID) -> EncounterResponse:
+        """Attach the generated note_id to a completed encounter."""
+        encounter = self.get_encounter(encounter_id)
+        updated = encounter.model_copy(update={"note_id": note_id})
+        return self._repository.save(updated)
+
     def _transition(
         self,
         encounter_id: UUID,

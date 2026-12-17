@@ -34,3 +34,4 @@ class EncounterResponse(BaseModel):
     locale: str
     created_at: datetime
     ended_at: datetime | None = None
+    note_id: UUID | None = None

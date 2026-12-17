@@ -13,6 +13,7 @@ export interface Encounter {
   locale: string;
   created_at: string;
   ended_at: string | null;
+  note_id?: string | null;
 }
 
 export interface EncounterCreateInput {
