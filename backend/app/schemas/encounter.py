@@ -1,0 +1,36 @@
+"""Encounter lifecycle schemas."""
+
+from datetime import datetime
+from enum import StrEnum
+from uuid import UUID
+
+from pydantic import BaseModel, Field
+
+
+class EncounterStatus(StrEnum):
+    """Lifecycle states for a synthetic clinical encounter."""
+
+    CREATED = "created"
+    ACTIVE = "active"
+    PAUSED = "paused"
+    FINALIZING = "finalizing"
+    COMPLETED = "completed"
+    FAILED = "failed"
+
+
+class EncounterCreateRequest(BaseModel):
+    """Request payload to create a new synthetic encounter."""
+
+    mode: str = Field(default="synthetic_demo", min_length=1, max_length=64)
+    locale: str = Field(default="en-IN", min_length=2, max_length=32)
+
+
+class EncounterResponse(BaseModel):
+    """Public encounter metadata and lifecycle state."""
+
+    encounter_id: UUID
+    status: EncounterStatus
+    mode: str
+    locale: str
+    created_at: datetime
+    ended_at: datetime | None = None
