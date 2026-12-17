@@ -11,10 +11,14 @@ from fastapi.testclient import TestClient
 from app.core.config import _ENV_FILES, Settings, get_settings
 from app.main import create_app
 from app.orchestration.suggestion_orchestrator import InvalidModelOutputError
+from app.providers.fallback import FallbackLLMProvider, FallbackSTTProvider
 from app.providers.llm.gemini import GeminiLanguageModelProvider
+from app.providers.llm.groq import GroqLanguageModelProvider
 from app.providers.llm.ollama import OllamaLanguageModelProvider
 from app.providers.ocr.gemini import GeminiOCRProvider
+from app.providers.registry import ProviderRegistry
 from app.providers.stt.deepgram import DeepgramSTTProvider
+from app.providers.stt.elevenlabs import ElevenLabsSTTProvider
 from app.providers.vision.gemini import GeminiVisionProvider
 from app.providers.vision.ollama import OllamaVisionProvider
 from app.schemas.context import ContextEvidenceItem, ContextSnapshot
@@ -200,3 +204,89 @@ def test_ollama_vision_and_llm_adapters_with_mock_transport() -> None:
     draft = llm.generate_follow_up_question(snapshot)
     assert draft is not None
     assert draft.text == "Ask about duration."
+
+
+def test_elevenlabs_stt_and_fallback_from_deepgram_failure() -> None:
+    def failing_dg(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(503, json={"error": "deepgram down"})
+
+    def ok_elevenlabs(request: httpx.Request) -> httpx.Response:
+        assert request.headers["xi-api-key"] == "el-test-key"
+        return httpx.Response(200, json={"text": "Fallback transcript from ElevenLabs."})
+
+    dg = DeepgramSTTProvider(
+        api_key="dg-key",
+        transport=httpx.MockTransport(failing_dg),
+    )
+    el = ElevenLabsSTTProvider(
+        api_key="el-test-key",
+        transport=httpx.MockTransport(ok_elevenlabs),
+    )
+
+    chain = FallbackSTTProvider([dg, el])
+    assert chain.is_ready() is True
+    res = chain.transcribe_chunk(
+        b"\x1a\x45\xdf\xa3audio", sequence=0, sample_rate=16000, encoding="audio/webm"
+    )
+    assert res.provider == "elevenlabs"
+    assert res.final_text == "Fallback transcript from ElevenLabs."
+
+
+def test_groq_llm_and_fallback_from_gemini_failure() -> None:
+    snapshot = _sample_snapshot()
+    ev_id = str(snapshot.active_evidence_ids[0])
+
+    def failing_gemini(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(504, json={"error": "gemini timeout"})
+
+    def ok_groq(request: httpx.Request) -> httpx.Response:
+        assert request.headers["Authorization"] == "Bearer groq-test-key"
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "message": {
+                            "content": json.dumps(
+                                {
+                                    "text": "Ask about fever onset.",
+                                    "evidence_ids": [ev_id],
+                                }
+                            )
+                        }
+                    }
+                ]
+            },
+        )
+
+    gemini = GeminiLanguageModelProvider(
+        api_key="g-key",
+        transport=httpx.MockTransport(failing_gemini),
+    )
+    groq = GroqLanguageModelProvider(
+        api_key="groq-test-key",
+        transport=httpx.MockTransport(ok_groq),
+    )
+
+    chain = FallbackLLMProvider([gemini, groq])
+    draft = chain.generate_follow_up_question(snapshot)
+    assert draft is not None
+    assert draft.provider == "groq"
+    assert draft.text == "Ask about fever onset."
+
+
+def test_registry_builds_configured_fallback_chains() -> None:
+    settings = Settings(
+        _env_file=None,
+        model_profile="cloud",
+        stt_provider="deepgram",
+        stt_fallback_providers="elevenlabs,mock",
+        llm_provider="gemini",
+        llm_fallback_providers="groq,mock",
+    )
+    registry = ProviderRegistry(settings)
+    assert isinstance(registry.stt, FallbackSTTProvider)
+    assert isinstance(registry.llm, FallbackLLMProvider)
+    # Mock at end of chain makes the chain ready even without API keys.
+    assert registry.stt.is_ready() is True
+    assert registry.llm.is_ready() is True

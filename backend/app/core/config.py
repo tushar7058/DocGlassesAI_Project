@@ -35,6 +35,12 @@ class Settings(BaseSettings):
     ocr_provider: str | None = None
     llm_provider: str | None = None
 
+    # Comma-separated fallback chains per modality (e.g. "elevenlabs,faster_whisper,mock")
+    stt_fallback_providers: str = ""
+    vision_fallback_providers: str = ""
+    ocr_fallback_providers: str = ""
+    llm_fallback_providers: str = ""
+
     # Local model settings (Ollama / faster-whisper / Tesseract)
     ollama_base_url: str = "http://127.0.0.1:11434"
     ollama_vision_model: str = "qwen2.5vl:3b"
@@ -51,6 +57,12 @@ class Settings(BaseSettings):
     deepgram_api_key: str | None = None
     deepgram_model: str = "nova-2"
     deepgram_base_url: str = "https://api.deepgram.com/v1"
+    elevenlabs_api_key: str | None = None
+    elevenlabs_stt_model: str = "scribe_v1"
+    elevenlabs_base_url: str = "https://api.elevenlabs.io/v1"
+    groq_api_key: str | None = None
+    groq_llm_model: str = "llama-3.3-70b-versatile"
+    groq_base_url: str = "https://api.groq.com/openai/v1"
 
     # Orchestration & resource limits
     sequential_inference: bool = True

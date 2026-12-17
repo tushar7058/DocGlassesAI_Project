@@ -28,7 +28,7 @@ class ProvidersPatchRequest(BaseModel):
     """Runtime provider switching payload."""
 
     profile: Literal["mock", "local", "cloud"] | None = None
-    stt: Literal["mock", "faster_whisper", "deepgram"] | None = None
+    stt: Literal["mock", "faster_whisper", "deepgram", "elevenlabs"] | None = None
     vision: Literal["mock", "ollama", "gemini"] | None = None
     ocr: Literal["mock", "tesseract", "gemini"] | None = None
-    llm: Literal["mock", "ollama", "gemini"] | None = None
+    llm: Literal["mock", "ollama", "gemini", "groq"] | None = None
