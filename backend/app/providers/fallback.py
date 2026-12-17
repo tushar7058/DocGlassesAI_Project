@@ -1,10 +1,13 @@
 """Ordered fallback provider wrappers preventing single-provider failures."""
 
+import logging
+import time
 from collections.abc import Callable, Sequence
 from typing import Protocol, TypeVar
 
 import httpx
 
+from app.core.logging import log_event
 from app.orchestration.suggestion_orchestrator import InvalidModelOutputError
 from app.providers.llm.base import LanguageModelProvider, NoteDraft, SuggestionDraft
 from app.providers.ocr.base import OCRProvider, OCRResult
@@ -23,6 +26,9 @@ P = TypeVar("P", bound=_ReadyProvider)
 R = TypeVar("R")
 
 
+logger = logging.getLogger("app.providers.fallback")
+
+
 def _execute_with_fallback(
     providers: Sequence[P],
     invoke: Callable[[P], R],
@@ -32,14 +38,37 @@ def _execute_with_fallback(
     for provider in providers:
         if not provider.is_ready():
             continue
+        start = time.perf_counter()
         try:
-            return invoke(provider)
+            result = invoke(provider)
+            latency_ms = round((time.perf_counter() - start) * 1000, 2)
+            log_event(
+                logger,
+                logging.INFO,
+                "provider_invoked",
+                f"Provider {provider.name} succeeded",
+                provider=provider.name,
+                latency_ms=latency_ms,
+                status="ok",
+            )
+            return result
         except (
             httpx.HTTPError,
             RuntimeError,
             TimeoutError,
             InvalidModelOutputError,
         ) as exc:
+            latency_ms = round((time.perf_counter() - start) * 1000, 2)
+            log_event(
+                logger,
+                logging.WARNING,
+                "provider_fallback",
+                f"Provider {provider.name} failed; trying next fallback",
+                provider=provider.name,
+                latency_ms=latency_ms,
+                status="error",
+                error_code=type(exc).__name__,
+            )
             last_error = exc
             continue
 

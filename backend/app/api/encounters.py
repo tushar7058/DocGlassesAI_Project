@@ -1,5 +1,6 @@
 """Encounter lifecycle and evidence REST API router."""
 
+import logging
 from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
@@ -19,6 +20,7 @@ from fastapi import (
 )
 from pydantic import ValidationError
 
+from app.core.logging import log_event
 from app.core.media_validation import (
     InvalidMediaTypeError,
     PayloadTooLargeError,
@@ -52,6 +54,7 @@ from app.services.transcription_service import TranscriptionService
 from app.services.vision_service import VisionService
 
 router = APIRouter(prefix="/api/v1/encounters", tags=["encounters"])
+logger = logging.getLogger("app.api.encounters")
 
 
 def get_encounter_service(request: Request) -> EncounterService:
@@ -85,7 +88,16 @@ def create_encounter(
     payload: EncounterCreateRequest | None = None,
 ) -> EncounterResponse:
     """Create a new synthetic encounter in 'created' state."""
-    return service.create_encounter(payload or EncounterCreateRequest())
+    encounter = service.create_encounter(payload or EncounterCreateRequest())
+    log_event(
+        logger,
+        logging.INFO,
+        "encounter_created",
+        "Encounter created",
+        encounter_id=str(encounter.encounter_id),
+        status=encounter.status.value,
+    )
+    return encounter
 
 
 @router.get("/{encounter_id}", response_model=EncounterResponse)
@@ -103,7 +115,16 @@ def start_encounter(
     service: Annotated[EncounterService, Depends(get_encounter_service)],
 ) -> EncounterResponse:
     """Start an encounter, transitioning from 'created' to 'active'."""
-    return service.start_encounter(encounter_id)
+    encounter = service.start_encounter(encounter_id)
+    log_event(
+        logger,
+        logging.INFO,
+        "encounter_started",
+        "Encounter started",
+        encounter_id=str(encounter_id),
+        status=encounter.status.value,
+    )
+    return encounter
 
 
 @router.post("/{encounter_id}/pause", response_model=EncounterResponse)
@@ -112,7 +133,16 @@ def pause_encounter(
     service: Annotated[EncounterService, Depends(get_encounter_service)],
 ) -> EncounterResponse:
     """Pause an active encounter."""
-    return service.pause_encounter(encounter_id)
+    encounter = service.pause_encounter(encounter_id)
+    log_event(
+        logger,
+        logging.INFO,
+        "encounter_paused",
+        "Encounter paused",
+        encounter_id=str(encounter_id),
+        status=encounter.status.value,
+    )
+    return encounter
 
 
 @router.post("/{encounter_id}/resume", response_model=EncounterResponse)
@@ -121,7 +151,16 @@ def resume_encounter(
     service: Annotated[EncounterService, Depends(get_encounter_service)],
 ) -> EncounterResponse:
     """Resume a paused encounter."""
-    return service.resume_encounter(encounter_id)
+    encounter = service.resume_encounter(encounter_id)
+    log_event(
+        logger,
+        logging.INFO,
+        "encounter_resumed",
+        "Encounter resumed",
+        encounter_id=str(encounter_id),
+        status=encounter.status.value,
+    )
+    return encounter
 
 
 @router.post("/{encounter_id}/end", response_model=EncounterResponse)
@@ -147,7 +186,17 @@ def end_encounter(
 
     note = note_service.generate_note_for_encounter(encounter_id)
     service.end_encounter(encounter_id)
-    return service.attach_note_id(encounter_id, note.note_id)
+    completed = service.attach_note_id(encounter_id, note.note_id)
+    log_event(
+        logger,
+        logging.INFO,
+        "encounter_ended",
+        "Encounter completed and note generated",
+        encounter_id=str(encounter_id),
+        status=completed.status.value,
+        note_id=str(note.note_id),
+    )
+    return completed
 
 
 @router.post(
@@ -164,13 +213,24 @@ async def upload_encounter_image(
 ) -> EvidenceResponse:
     """Upload a captured frame or synthetic image for an active encounter."""
     image_bytes = await read_upload_bounded(file, vision_service.max_image_bytes)
-    return vision_service.process_image(
+    evidence = vision_service.process_image(
         encounter_id=encounter_id,
         image_bytes=image_bytes,
         declared_content_type=file.content_type,
         source=source,
         captured_at=captured_at,
     )
+    log_event(
+        logger,
+        logging.INFO,
+        "image_uploaded",
+        "Image processed for encounter",
+        encounter_id=str(encounter_id),
+        evidence_id=str(evidence.evidence_id),
+        source=source.value,
+        byte_size=len(image_bytes),
+    )
+    return evidence
 
 
 @router.post(
@@ -188,12 +248,22 @@ async def upload_encounter_document(
     document_bytes = await read_upload_bounded(
         file, document_service.max_document_bytes
     )
-    return document_service.process_document(
+    evidence = document_service.process_document(
         encounter_id=encounter_id,
         document_bytes=document_bytes,
         declared_content_type=file.content_type,
         captured_at=captured_at,
     )
+    log_event(
+        logger,
+        logging.INFO,
+        "document_uploaded",
+        "Document processed for encounter",
+        encounter_id=str(encounter_id),
+        evidence_id=str(evidence.evidence_id),
+        byte_size=len(document_bytes),
+    )
+    return evidence
 
 
 @router.get("/{encounter_id}/evidence", response_model=list[EvidenceResponse])

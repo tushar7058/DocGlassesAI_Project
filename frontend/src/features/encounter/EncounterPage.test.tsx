@@ -105,4 +105,32 @@ describe('EncounterPage', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Start Visit' })).toBeEnabled();
   });
+
+  it('resets active encounter state and restores idle pre-visit UI via Reset Demo', async () => {
+    vi.spyOn(encounterClient, 'createEncounter').mockResolvedValue(
+      makeEncounter('created')
+    );
+    vi.spyOn(encounterClient, 'startEncounter').mockResolvedValue(
+      makeEncounter('active')
+    );
+
+    render(<EncounterPage />);
+
+    const resetButton = screen.getByRole('button', { name: 'Reset Demo' });
+    expect(resetButton).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start Visit' }));
+    await waitFor(() => {
+      expect(screen.getByText('active')).toBeInTheDocument();
+    });
+
+    expect(resetButton).toBeEnabled();
+    fireEvent.click(resetButton);
+
+    expect(screen.getByText('idle')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Start Visit' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Pause' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'End Visit' })).toBeDisabled();
+    expect(resetButton).toBeDisabled();
+  });
 });

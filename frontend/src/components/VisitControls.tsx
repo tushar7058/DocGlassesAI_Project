@@ -3,19 +3,23 @@ import type { EncounterStatus } from '../types/encounter';
 interface VisitControlsProps {
   status: EncounterStatus | null;
   isSubmitting: boolean;
+  canReset: boolean;
   onStartVisit: () => void;
   onPauseVisit: () => void;
   onResumeVisit: () => void;
   onEndVisit: () => void;
+  onResetDemo: () => void;
 }
 
 export function VisitControls({
   status,
   isSubmitting,
+  canReset,
   onStartVisit,
   onPauseVisit,
   onResumeVisit,
   onEndVisit,
+  onResetDemo,
 }: VisitControlsProps) {
   const canStart =
     status === null || status === 'completed' || status === 'failed';
@@ -56,6 +60,14 @@ export function VisitControls({
         onClick={onEndVisit}
       >
         End Visit
+      </button>
+      <button
+        type="button"
+        className="btn"
+        disabled={!canReset}
+        onClick={onResetDemo}
+      >
+        Reset Demo
       </button>
     </div>
   );

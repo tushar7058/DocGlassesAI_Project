@@ -1,5 +1,8 @@
 """FastAPI application entrypoint for DocLens AI."""
 
+import logging
+import time
+
 from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -8,6 +11,7 @@ from app.api.encounters import router as encounters_router
 from app.api.health import router as health_router
 from app.api.providers import router as providers_router
 from app.core.config import get_settings
+from app.core.logging import configure_logging, log_event
 from app.core.media_validation import InvalidMediaTypeError, PayloadTooLargeError
 from app.orchestration.inference_coordinator import InferenceCoordinator
 from app.orchestration.suggestion_orchestrator import (
@@ -36,6 +40,8 @@ from app.storage.suggestion_repository import InMemorySuggestionRepository
 def create_app() -> FastAPI:
     """Create and configure the FastAPI application."""
     settings = get_settings()
+    configure_logging(settings.log_level, service_name=settings.app_name)
+    logger = logging.getLogger("app.main")
 
     app = FastAPI(
         title="DocLens AI API",
@@ -103,6 +109,23 @@ def create_app() -> FastAPI:
         allow_methods=["GET", "POST", "PATCH", "OPTIONS"],
         allow_headers=["Content-Type"],
     )
+
+    @app.middleware("http")
+    async def log_http_requests(request: Request, call_next):
+        start = time.perf_counter()
+        response = await call_next(request)
+        duration_ms = round((time.perf_counter() - start) * 1000, 2)
+        log_event(
+            logger,
+            logging.INFO,
+            "http_request",
+            f"{request.method} {request.url.path} -> {response.status_code}",
+            method=request.method,
+            path=request.url.path,
+            status_code=response.status_code,
+            duration_ms=duration_ms,
+        )
+        return response
 
     @app.exception_handler(EncounterNotFoundError)
     async def handle_encounter_not_found(
@@ -191,6 +214,14 @@ def create_app() -> FastAPI:
     app.include_router(health_router)
     app.include_router(providers_router)
     app.include_router(encounters_router)
+    log_event(
+        logger,
+        logging.INFO,
+        "app_started",
+        "DocLens AI API initialized",
+        app_env=settings.app_env,
+        model_profile=settings.model_profile,
+    )
     return app
 
 

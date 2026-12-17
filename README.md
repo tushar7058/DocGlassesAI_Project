@@ -2,7 +2,16 @@
 
 A local-first, laptop-based smart-glasses clinical consultation simulator. The laptop webcam represents the glasses camera and the microphone represents the glasses microphone.
 
-> **Safety boundary:** Demo only — use synthetic data. Not for diagnosis or treatment. This is an educational engineering prototype, not a medical device.
+> **Safety & Non-Diagnostic Notice:** Demo only — use synthetic data. **DocLens AI is NOT a medical device** and must never be used for real patient diagnosis, treatment, or clinical decision-making. All encounters and outputs are simulated for engineering demonstration.
+
+## Architecture Overview
+
+- **Backend (`backend/`)**: FastAPI + WebSocket streaming API, in-memory encounter/evidence/note repositories, sequential `InferenceCoordinator`, `ContextManager`, `SuggestionOrchestrator`, and `NoteService`.
+- **Frontend (`frontend/`)**: React + TypeScript + Vite dashboard with live camera preview/frame capture, synthetic document upload, live microphone streaming, evidence-linked observations, follow-up suggestions, clinical note editor/Markdown export, provider status switcher, and **Reset Demo**.
+- **Configurable Multimodal Providers & Fallback Chains**:
+  - Profiles: `mock` (offline deterministic), `local` (`faster-whisper`, `Ollama`, `Tesseract`), and `cloud` (`Deepgram`, `ElevenLabs`, `Google Gemini`, `Groq`).
+  - Per-modality overrides (`STT_PROVIDER`, `VISION_PROVIDER`, `OCR_PROVIDER`, `LLM_PROVIDER`) and ordered fallback chains (`STT_FALLBACK_PROVIDERS`, `VISION_FALLBACK_PROVIDERS`, `OCR_FALLBACK_PROVIDERS`, `LLM_FALLBACK_PROVIDERS`).
+- **Structured Operational Logging**: Privacy-safe single-line JSON logs written to `stdout` (`LOG_LEVEL`), capturing HTTP timing and encounter/provider metadata while redacting API keys, transcripts, raw media, and document text.
 
 ## Documentation
 
@@ -23,21 +32,23 @@ DocGlassesAI_Project/
 ├── DocLens_AI_Starter/docs/   # Project specifications and guides
 ├── backend/                   # FastAPI application and pytest suite
 ├── frontend/                  # React + TypeScript + Vite dashboard
-├── sample_data/               # Synthetic images and reports (future milestones)
-├── scripts/                   # Utility scripts
+├── sample_data/               # Synthetic demo scenario, lab PDF, and PNG image
+├── render.yaml                # Render deployment blueprint (API + static frontend)
 ├── .env.example               # Non-secret default environment variables
 └── .gitignore
 ```
 
-## Local Setup (Milestone 0)
+## Local Setup
 
 ### 1. Environment Variables
 
-Copy the example environment file if you want to customize defaults:
+Copy `.env.example` to `.env` and configure your desired `MODEL_PROFILE` (`mock`, `local`, or `cloud`) and optional provider keys:
 
 ```bash
 cp .env.example .env
 ```
+
+Never commit `.env` or any real API keys.
 
 ### 2. Backend (FastAPI)
 
@@ -80,7 +91,7 @@ cd frontend
 npm run dev
 ```
 
-Run frontend build and tests:
+Build and run frontend tests:
 
 ```bash
 cd frontend
@@ -88,8 +99,38 @@ npm run build
 npm test
 ```
 
-## Verification
+## Render Deployment & Production Logging
 
-1. Start the backend on `http://127.0.0.1:8000`.
-2. Start the frontend on `http://127.0.0.1:5173`.
-3. Open `http://127.0.0.1:5173` in a browser and confirm the Backend API indicator shows `Connected (doclens-api v0.1.0)`.
+`render.yaml` defines two services for Render:
+1. **`doclens-api`** (`python`, `rootDir: backend`):
+   - Build: `pip install -e .`
+   - Start: `uvicorn app.main:app --host 0.0.0.0 --port $PORT`
+   - Health check: `/health`
+   - Set `CORS_ORIGINS` to your deployed frontend origin and configure `MODEL_PROFILE` plus any provider API keys (`GOOGLE_API_KEY`, `DEEPGRAM_API_KEY`, `ELEVENLABS_API_KEY`, `GROQ_API_KEY`) as secret environment variables in the Render dashboard.
+2. **`doclens-frontend`** (`static`, `rootDir: frontend`):
+   - Build: `npm install && npm run build`
+   - Publish path: `dist`
+   - Set `VITE_API_BASE_URL` to your deployed `doclens-api` URL.
+
+### Structured JSON Logging on Render
+
+- All backend logs (startup, HTTP requests with `method`, `path`, `status_code`, `duration_ms`, encounter lifecycle events, and provider invocations/fallbacks) are emitted as single-line JSON to `stdout`, controlled by `LOG_LEVEL` (default `INFO`).
+- Sensitive keys (`api_key`, `authorization`, `transcript`, `raw_audio`, `raw_image`, `document_text`, `audio`, `image`) are automatically redacted as `[REDACTED]`.
+
+## 3-Minute Synthetic Demo Script
+
+See [sample_data/scenario.md](sample_data/scenario.md) for the complete walkthrough using:
+- [sample_data/images/synthetic_skin_patch.png](sample_data/images/synthetic_skin_patch.png)
+- [sample_data/reports/synthetic_lab_report.pdf](sample_data/reports/synthetic_lab_report.pdf)
+
+1. Start both backend and frontend servers.
+2. Click **Start Visit** in the bottom status bar.
+3. Upload `sample_data/images/synthetic_skin_patch.png` and `sample_data/reports/synthetic_lab_report.pdf` in **Visual Capture**.
+4. Review **Observations**, click **Generate Follow-Up Question** in **Suggestions**, then click **End Visit** to generate and export the clinical note draft.
+5. Click **Reset Demo** to stop active streams and reset the dashboard.
+
+## Known Limitations
+
+- **In-memory storage**: Encounters, evidence, suggestions, and notes are stored in memory and reset on server restart (prototype MVP).
+- **Single-instance demo**: Designed for local or single-instance Render demo deployments without multi-worker state sharing or user authentication.
+- **Not for clinical use**: Outputs are unverified AI/mock drafts and must never be treated as medical advice or diagnostic findings.

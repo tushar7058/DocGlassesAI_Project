@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     app_name: str = "doclens-api"
     app_version: str = "0.1.0"
     app_env: str = "development"
+    log_level: str = "INFO"
     backend_host: str = "127.0.0.1"
     backend_port: int = 8000
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"

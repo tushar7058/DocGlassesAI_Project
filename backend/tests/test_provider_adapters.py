@@ -56,6 +56,16 @@ def test_settings_resolves_root_env_and_gemini_alias(monkeypatch) -> None:
 def test_runtime_provider_switching_without_keys_reports_unavailable(monkeypatch) -> None:
     monkeypatch.setenv("GOOGLE_API_KEY", "")
     monkeypatch.setenv("DEEPGRAM_API_KEY", "")
+    monkeypatch.setenv("ELEVENLABS_API_KEY", "")
+    monkeypatch.setenv("GROQ_API_KEY", "")
+    monkeypatch.setenv("STT_FALLBACK_PROVIDERS", "")
+    monkeypatch.setenv("VISION_FALLBACK_PROVIDERS", "")
+    monkeypatch.setenv("OCR_FALLBACK_PROVIDERS", "")
+    monkeypatch.setenv("LLM_FALLBACK_PROVIDERS", "")
+    monkeypatch.setenv("STT_PROVIDER", "")
+    monkeypatch.setenv("VISION_PROVIDER", "")
+    monkeypatch.setenv("OCR_PROVIDER", "")
+    monkeypatch.setenv("LLM_PROVIDER", "")
     get_settings.cache_clear()
     try:
         client = TestClient(create_app())

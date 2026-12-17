@@ -235,6 +235,25 @@ export function EncounterPage() {
     });
   }
 
+  function handleResetDemo() {
+    uploadAbortRef.current?.abort();
+    uploadAbortRef.current = null;
+    streamClientRef.current?.close();
+    streamClientRef.current = null;
+    setEncounter(null);
+    setObservations([]);
+    setSegments([]);
+    setSuggestions([]);
+    setNote(null);
+    setStreamState('disconnected');
+    setIsSubmitting(false);
+    setIsUploadingImage(false);
+    setIsGeneratingSuggestion(false);
+    setIsSavingNote(false);
+    setErrorMessage(null);
+    setActiveTab('transcript');
+  }
+
   async function handleSaveNote(payload: NotePatchPayload) {
     if (!encounter) return;
     setIsSavingNote(true);
@@ -367,6 +386,14 @@ export function EncounterPage() {
   }
 
   const statusLabel = encounter ? encounter.status : 'idle';
+  const canResetDemo = Boolean(
+    encounter ||
+      observations.length > 0 ||
+      segments.length > 0 ||
+      suggestions.length > 0 ||
+      note ||
+      errorMessage
+  );
 
   return (
     <div className="app-shell">
@@ -458,10 +485,12 @@ export function EncounterPage() {
       <StatusBar
         status={encounter?.status ?? null}
         isSubmitting={isSubmitting}
+        canReset={canResetDemo}
         onStartVisit={handleStartVisit}
         onPauseVisit={handlePauseVisit}
         onResumeVisit={handleResumeVisit}
         onEndVisit={handleEndVisit}
+        onResetDemo={handleResetDemo}
       />
     </div>
   );
