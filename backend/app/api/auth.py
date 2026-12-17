@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header
+from fastapi import APIRouter, Depends, Header, Query
 from fastapi.requests import HTTPConnection
 
 from app.schemas.auth import (
@@ -44,14 +44,17 @@ def get_current_doctor(
 def get_optional_doctor(
     auth_service: Annotated[AuthService, Depends(get_auth_service)],
     authorization: Annotated[str | None, Header()] = None,
+    token: Annotated[str | None, Query()] = None,
 ) -> DoctorProfile | None:
     """Return authenticated doctor if present; enforce auth only when AUTH_REQUIRED=true."""
-    token = _extract_bearer_token(authorization)
-    if not token:
+    bearer_token = _extract_bearer_token(authorization) or (
+        token.strip() if token and token.strip() else None
+    )
+    if not bearer_token:
         if auth_service.auth_required:
             raise AuthError("Doctor sign-in is required.", code="AUTH_REQUIRED")
         return None
-    return auth_service.verify_session_token(token)
+    return auth_service.verify_session_token(bearer_token)
 
 
 @router.get("/config", response_model=AuthConfigResponse)

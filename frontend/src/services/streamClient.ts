@@ -1,3 +1,4 @@
+import { getStoredToken } from './authClient';
 import { getApiBaseUrl } from './healthClient';
 import type {
   StreamConnectionState,
@@ -15,7 +16,9 @@ export interface StreamClientOptions {
 
 export function buildStreamWsUrl(encounterId: string): string {
   const base = getApiBaseUrl().replace(/^http/, 'ws');
-  return `${base}/api/v1/encounters/${encounterId}/stream`;
+  const token = getStoredToken();
+  const query = token ? `?token=${encodeURIComponent(token)}` : '';
+  return `${base}/api/v1/encounters/${encounterId}/stream${query}`;
 }
 
 export class EncounterStreamClient {

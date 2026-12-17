@@ -77,6 +77,14 @@ def test_google_auth_issues_session_token_and_me_returns_doctor(monkeypatch) -> 
 
         enc = client.post("/api/v1/encounters", json={}, headers=headers)
         assert enc.status_code == 201
+        enc_id = enc.json()["encounter_id"]
+        assert client.post(f"/api/v1/encounters/{enc_id}/start", headers=headers).status_code == 200
+
+        with client.websocket_connect(
+            f"/api/v1/encounters/{enc_id}/stream?token={body['access_token']}"
+        ) as ws:
+            ws.send_json({"type": "ping"})
+            assert ws.receive_json()["type"] == "pong"
     finally:
         get_settings.cache_clear()
 
