@@ -9,11 +9,18 @@ from app.api.health import router as health_router
 from app.api.providers import router as providers_router
 from app.core.config import get_settings
 from app.core.media_validation import InvalidMediaTypeError, PayloadTooLargeError
+from app.orchestration.suggestion_orchestrator import (
+    InvalidModelOutputError,
+    ProviderTimeoutError,
+    SuggestionOrchestrator,
+)
+from app.providers.llm.mock import MockLanguageModelProvider
 from app.providers.stt.base import SpeechToTextProvider
 from app.providers.stt.faster_whisper import FasterWhisperProvider
 from app.providers.stt.mock import MockSpeechToTextProvider
 from app.providers.vision.mock import MockVisionProvider
 from app.schemas.error import ErrorDetail, ErrorResponse
+from app.services.context_manager import ContextManager
 from app.services.encounter_service import (
     EncounterNotFoundError,
     EncounterService,
@@ -23,6 +30,7 @@ from app.services.transcription_service import TranscriptionService
 from app.services.vision_service import VisionService
 from app.storage.encounter_repository import InMemoryEncounterRepository
 from app.storage.evidence_repository import InMemoryEvidenceRepository
+from app.storage.suggestion_repository import InMemorySuggestionRepository
 
 
 def _build_stt_provider(provider_name: str) -> SpeechToTextProvider:
@@ -56,11 +64,23 @@ def create_app() -> FastAPI:
         stt_provider=stt_provider,
         max_audio_chunk_bytes=settings.max_audio_chunk_bytes,
     )
+    context_manager = ContextManager(evidence_repository)
+    suggestion_repository = InMemorySuggestionRepository()
+    suggestion_orchestrator = SuggestionOrchestrator(
+        encounter_service=encounter_service,
+        context_manager=context_manager,
+        suggestion_repository=suggestion_repository,
+        llm_provider=MockLanguageModelProvider(),
+        debounce_seconds=settings.suggestion_debounce_seconds,
+        timeout_seconds=settings.llm_timeout_seconds,
+    )
 
     app.state.encounter_service = encounter_service
     app.state.vision_service = vision_service
     app.state.stt_provider = stt_provider
     app.state.transcription_service = transcription_service
+    app.state.context_manager = context_manager
+    app.state.suggestion_orchestrator = suggestion_orchestrator
 
     app.add_middleware(
         CORSMiddleware,
@@ -115,6 +135,30 @@ def create_app() -> FastAPI:
         )
         return JSONResponse(
             status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            content=body.model_dump(),
+        )
+
+    @app.exception_handler(InvalidModelOutputError)
+    async def handle_invalid_model_output(
+        _request: Request, exc: InvalidModelOutputError
+    ) -> JSONResponse:
+        body = ErrorResponse(
+            error=ErrorDetail(code="INVALID_MODEL_OUTPUT", message=str(exc))
+        )
+        return JSONResponse(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            content=body.model_dump(),
+        )
+
+    @app.exception_handler(ProviderTimeoutError)
+    async def handle_provider_timeout(
+        _request: Request, exc: ProviderTimeoutError
+    ) -> JSONResponse:
+        body = ErrorResponse(
+            error=ErrorDetail(code="PROVIDER_TIMEOUT", message=str(exc))
+        )
+        return JSONResponse(
+            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
             content=body.model_dump(),
         )
 

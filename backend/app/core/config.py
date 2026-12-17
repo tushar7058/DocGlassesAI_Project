@@ -17,6 +17,8 @@ class Settings(BaseSettings):
     max_image_bytes: int = 5 * 1024 * 1024
     max_audio_chunk_bytes: int = 512 * 1024
     stt_provider: str = "mock"
+    suggestion_debounce_seconds: float = 0.5
+    llm_timeout_seconds: float = 10.0
 
     model_config = SettingsConfigDict(
         env_file=".env",

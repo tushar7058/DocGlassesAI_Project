@@ -29,6 +29,14 @@ export type StreamServerEvent =
       evidence_id: string;
     }
   | {
+      type: 'suggestion.created';
+      suggestion_id: string;
+      text: string;
+      kind: 'follow_up_question';
+      evidence_ids: string[];
+      disclaimer: string;
+    }
+  | {
       type: 'error';
       code: string;
       message: string;

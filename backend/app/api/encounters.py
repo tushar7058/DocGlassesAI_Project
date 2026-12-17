@@ -22,6 +22,7 @@ from app.core.media_validation import (
     PayloadTooLargeError,
     read_upload_bounded,
 )
+from app.orchestration.suggestion_orchestrator import SuggestionOrchestrator
 from app.schemas.encounter import EncounterCreateRequest, EncounterResponse
 from app.schemas.evidence import EvidenceResponse, ImageCaptureSource
 from app.schemas.stream import (
@@ -32,6 +33,9 @@ from app.schemas.stream import (
     PongEvent,
     StreamErrorEvent,
 )
+from app.schemas.suggestion import SuggestionCreatedEvent, SuggestionResponse
+from app.schemas.suggestion import SuggestionCreatedEvent, SuggestionResponse
+from app.orchestration.suggestion_orchestrator import SuggestionOrchestrator
 from app.services.encounter_service import (
     EncounterNotFoundError,
     EncounterService,
@@ -51,6 +55,11 @@ def get_encounter_service(request: Request) -> EncounterService:
 def get_vision_service(request: Request) -> VisionService:
     """Resolve the application-scoped VisionService."""
     return request.app.state.vision_service
+
+
+def get_suggestion_orchestrator(request: Request) -> SuggestionOrchestrator:
+    """Resolve the application-scoped SuggestionOrchestrator."""
+    return request.app.state.suggestion_orchestrator
 
 
 @router.post("", response_model=EncounterResponse, status_code=status.HTTP_201_CREATED)
@@ -139,6 +148,28 @@ def list_encounter_evidence(
     return vision_service.list_encounter_evidence(encounter_id)
 
 
+@router.get("/{encounter_id}/suggestions", response_model=list[SuggestionResponse])
+def list_encounter_suggestions(
+    encounter_id: UUID,
+    orchestrator: Annotated[
+        SuggestionOrchestrator, Depends(get_suggestion_orchestrator)
+    ],
+) -> list[SuggestionResponse]:
+    """Return generated follow-up suggestions for an encounter."""
+    return orchestrator.list_suggestions(encounter_id)
+
+
+@router.post("/{encounter_id}/suggestions", response_model=SuggestionResponse | None)
+async def create_encounter_suggestion(
+    encounter_id: UUID,
+    orchestrator: Annotated[
+        SuggestionOrchestrator, Depends(get_suggestion_orchestrator)
+    ],
+) -> SuggestionResponse | None:
+    """Generate a new evidence-grounded follow-up question for an active encounter."""
+    return await orchestrator.generate_suggestion(encounter_id)
+
+
 @router.websocket("/{encounter_id}/stream")
 async def encounter_stream(websocket: WebSocket, encounter_id: UUID) -> None:
     """WebSocket stream for encounter audio chunks and transcript events."""
@@ -146,6 +177,9 @@ async def encounter_stream(websocket: WebSocket, encounter_id: UUID) -> None:
     encounter_service: EncounterService = websocket.app.state.encounter_service
     transcription_service: TranscriptionService = (
         websocket.app.state.transcription_service
+    )
+    orchestrator: SuggestionOrchestrator = (
+        websocket.app.state.suggestion_orchestrator
     )
 
     try:
@@ -192,6 +226,21 @@ async def encounter_stream(websocket: WebSocket, encounter_id: UUID) -> None:
                         partial_evt, final_evt = events
                         await websocket.send_json(partial_evt.model_dump(mode="json"))
                         await websocket.send_json(final_evt.model_dump(mode="json"))
+
+                        async def _emit_suggestion(
+                            suggestion: SuggestionResponse,
+                        ) -> None:
+                            evt = SuggestionCreatedEvent(
+                                suggestion_id=suggestion.suggestion_id,
+                                text=suggestion.text,
+                                evidence_ids=suggestion.evidence_ids,
+                                disclaimer=suggestion.disclaimer,
+                            )
+                            await websocket.send_json(evt.model_dump(mode="json"))
+
+                        orchestrator.schedule_debounced_suggestion(
+                            encounter_id, _emit_suggestion
+                        )
                 except ValidationError:
                     await websocket.send_json(
                         StreamErrorEvent(

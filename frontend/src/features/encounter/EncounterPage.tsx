@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { CameraPanel } from '../../components/CameraPanel';
 import { ObservationPanel } from '../../components/ObservationPanel';
 import { StatusBar } from '../../components/StatusBar';
+import { SuggestionPanel } from '../../components/SuggestionPanel';
 import { TranscriptPanel } from '../../components/TranscriptPanel';
 import { useAudioCapture } from '../../hooks/useAudioCapture';
 import {
@@ -13,8 +14,10 @@ import {
 } from '../../services/encounterClient';
 import { uploadEncounterImage } from '../../services/mediaClient';
 import { EncounterStreamClient } from '../../services/streamClient';
+import { generateSuggestion } from '../../services/suggestionClient';
 import type { Encounter } from '../../types/encounter';
 import type { EvidenceRecord, ImageCaptureSource } from '../../types/evidence';
+import type { SuggestionRecord } from '../../types/suggestion';
 import type {
   StreamConnectionState,
   StreamServerEvent,
@@ -44,10 +47,12 @@ export function EncounterPage() {
   const [encounter, setEncounter] = useState<Encounter | null>(null);
   const [observations, setObservations] = useState<EvidenceRecord[]>([]);
   const [segments, setSegments] = useState<TranscriptSegment[]>([]);
+  const [suggestions, setSuggestions] = useState<SuggestionRecord[]>([]);
   const [streamState, setStreamState] =
     useState<StreamConnectionState>('disconnected');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isUploadingImage, setIsUploadingImage] = useState(false);
+  const [isGeneratingSuggestion, setIsGeneratingSuggestion] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<RightTab>('transcript');
 
@@ -71,6 +76,22 @@ export function EncounterPage() {
             event.type === 'transcript.final' ? event.evidence_id : undefined,
         })
       );
+    } else if (event.type === 'suggestion.created') {
+      setSuggestions((prev) => {
+        if (prev.some((s) => s.suggestion_id === event.suggestion_id)) {
+          return prev;
+        }
+        return [
+          {
+            suggestion_id: event.suggestion_id,
+            kind: event.kind,
+            text: event.text,
+            evidence_ids: event.evidence_ids,
+            disclaimer: event.disclaimer,
+          },
+          ...prev,
+        ];
+      });
     } else if (event.type === 'error') {
       setErrorMessage(event.message);
     }
@@ -154,6 +175,7 @@ export function EncounterPage() {
       if (resetEvidence) {
         setObservations([]);
         setSegments([]);
+        setSuggestions([]);
       }
     } catch (error: unknown) {
       const message =
@@ -227,6 +249,31 @@ export function EncounterPage() {
     }
   }
 
+  function handleGenerateSuggestion() {
+    if (!encounter) return;
+    setIsGeneratingSuggestion(true);
+    setErrorMessage(null);
+    void generateSuggestion(encounter.encounter_id)
+      .then((created) => {
+        if (!created) return;
+        setSuggestions((prev) =>
+          prev.some((s) => s.suggestion_id === created.suggestion_id)
+            ? prev
+            : [created, ...prev]
+        );
+      })
+      .catch((error: unknown) => {
+        const message =
+          error instanceof Error
+            ? error.message
+            : 'Failed to generate suggestion.';
+        setErrorMessage(message);
+      })
+      .finally(() => {
+        setIsGeneratingSuggestion(false);
+      });
+  }
+
   const statusLabel = encounter ? encounter.status : 'idle';
 
   return (
@@ -296,11 +343,12 @@ export function EncounterPage() {
               <ObservationPanel observations={observations} />
             )}
             {activeTab === 'suggestions' && (
-              <div className="panel__placeholder">
-                <p>
-                  Evidence-grounded follow-up questions will appear here in Milestone 4.
-                </p>
-              </div>
+              <SuggestionPanel
+                suggestions={suggestions}
+                isEncounterActive={isEncounterActive}
+                isGenerating={isGeneratingSuggestion}
+                onGenerateSuggestion={handleGenerateSuggestion}
+              />
             )}
             {activeTab === 'note' && (
               <div className="panel__placeholder">
