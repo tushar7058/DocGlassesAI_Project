@@ -1,3 +1,4 @@
+import { getAuthHeaders } from './authClient';
 import { getApiBaseUrl } from './healthClient';
 import type {
   ApiErrorEnvelope,
@@ -23,6 +24,7 @@ async function requestJson<T>(path: string, init: RequestInit): Promise<T> {
     headers: {
       Accept: 'application/json',
       'Content-Type': 'application/json',
+      ...getAuthHeaders(),
       ...(init.headers ?? {}),
     },
   });
@@ -55,6 +57,7 @@ export function createEncounter(input: EncounterCreateInput = {}): Promise<Encou
     body: JSON.stringify({
       mode: input.mode ?? 'synthetic_demo',
       locale: input.locale ?? 'en-IN',
+      patient_id: input.patient_id?.trim() || 'DEMO-PAT-001',
     }),
   });
 }

@@ -7,6 +7,7 @@ from uuid import UUID
 
 from fastapi import (
     APIRouter,
+    BackgroundTasks,
     Depends,
     File,
     Form,
@@ -20,6 +21,7 @@ from fastapi import (
 )
 from pydantic import ValidationError
 
+from app.api.auth import get_optional_doctor
 from app.core.logging import log_event
 from app.core.media_validation import (
     InvalidMediaTypeError,
@@ -27,6 +29,7 @@ from app.core.media_validation import (
     read_upload_bounded,
 )
 from app.orchestration.suggestion_orchestrator import SuggestionOrchestrator
+from app.schemas.auth import DoctorProfile
 from app.schemas.encounter import (
     EncounterCreateRequest,
     EncounterResponse,
@@ -44,16 +47,22 @@ from app.schemas.stream import (
 )
 from app.schemas.suggestion import SuggestionCreatedEvent, SuggestionResponse
 from app.services.document_service import DocumentService
+from app.services.email_service import EmailDeliveryError, EmailService
 from app.services.encounter_service import (
     EncounterNotFoundError,
     EncounterService,
     InvalidEncounterStateError,
 )
 from app.services.note_service import NoteService
+from app.services.report_service import ReportService
 from app.services.transcription_service import TranscriptionService
 from app.services.vision_service import VisionService
 
-router = APIRouter(prefix="/api/v1/encounters", tags=["encounters"])
+router = APIRouter(
+    prefix="/api/v1/encounters",
+    tags=["encounters"],
+    dependencies=[Depends(get_optional_doctor)],
+)
 logger = logging.getLogger("app.api.encounters")
 
 
@@ -82,19 +91,48 @@ def get_note_service(request: Request) -> NoteService:
     return request.app.state.note_service
 
 
+def get_report_service(request: Request) -> ReportService:
+    """Resolve the application-scoped ReportService."""
+    return request.app.state.report_service
+
+
+def get_email_service(request: Request) -> EmailService:
+    """Resolve the application-scoped EmailService."""
+    return request.app.state.email_service
+
+
+def _deliver_report_email(
+    encounter_id: UUID,
+    encounter: EncounterResponse,
+    pdf_bytes: bytes,
+    encounter_service: EncounterService,
+    email_service: EmailService,
+) -> None:
+    try:
+        email_service.send_encounter_report(encounter, pdf_bytes)
+        encounter_service.update_email_delivery_status(encounter_id, "sent")
+    except EmailDeliveryError:
+        encounter_service.update_email_delivery_status(encounter_id, "failed")
+
+
 @router.post("", response_model=EncounterResponse, status_code=status.HTTP_201_CREATED)
 def create_encounter(
     service: Annotated[EncounterService, Depends(get_encounter_service)],
+    doctor: Annotated[DoctorProfile | None, Depends(get_optional_doctor)] = None,
     payload: EncounterCreateRequest | None = None,
 ) -> EncounterResponse:
     """Create a new synthetic encounter in 'created' state."""
-    encounter = service.create_encounter(payload or EncounterCreateRequest())
+    encounter = service.create_encounter(
+        payload or EncounterCreateRequest(),
+        doctor=doctor,
+    )
     log_event(
         logger,
         logging.INFO,
         "encounter_created",
         "Encounter created",
         encounter_id=str(encounter.encounter_id),
+        patient_id=encounter.patient_id,
         status=encounter.status.value,
     )
     return encounter
@@ -166,8 +204,12 @@ def resume_encounter(
 @router.post("/{encounter_id}/end", response_model=EncounterResponse)
 def end_encounter(
     encounter_id: UUID,
+    background_tasks: BackgroundTasks,
     service: Annotated[EncounterService, Depends(get_encounter_service)],
     note_service: Annotated[NoteService, Depends(get_note_service)],
+    vision_service: Annotated[VisionService, Depends(get_vision_service)],
+    report_service: Annotated[ReportService, Depends(get_report_service)],
+    email_service: Annotated[EmailService, Depends(get_email_service)],
 ) -> EncounterResponse:
     """Finalize and complete an active or paused encounter and generate note draft."""
     current = service.get_encounter(encounter_id)
@@ -187,14 +229,30 @@ def end_encounter(
     note = note_service.generate_note_for_encounter(encounter_id)
     service.end_encounter(encounter_id)
     completed = service.attach_note_id(encounter_id, note.note_id)
+
+    if completed.doctor_email:
+        evidence = vision_service.list_encounter_evidence(encounter_id)
+        pdf_bytes = report_service.generate_pdf(completed, note, evidence)
+        completed = service.update_email_delivery_status(encounter_id, "queued")
+        background_tasks.add_task(
+            _deliver_report_email,
+            encounter_id,
+            completed,
+            pdf_bytes,
+            service,
+            email_service,
+        )
+
     log_event(
         logger,
         logging.INFO,
         "encounter_ended",
         "Encounter completed and note generated",
         encounter_id=str(encounter_id),
+        patient_id=completed.patient_id,
         status=completed.status.value,
         note_id=str(note.note_id),
+        email_delivery_status=completed.email_delivery_status,
     )
     return completed
 
@@ -304,6 +362,27 @@ def get_encounter_note(
 ) -> NoteResponse:
     """Return the generated clinical note draft for an encounter."""
     return note_service.get_note(encounter_id)
+
+
+@router.get("/{encounter_id}/report.pdf")
+def download_encounter_report_pdf(
+    encounter_id: UUID,
+    service: Annotated[EncounterService, Depends(get_encounter_service)],
+    note_service: Annotated[NoteService, Depends(get_note_service)],
+    vision_service: Annotated[VisionService, Depends(get_vision_service)],
+    report_service: Annotated[ReportService, Depends(get_report_service)],
+) -> Response:
+    """Generate and return a formatted PDF consultation report."""
+    encounter = service.get_encounter(encounter_id)
+    note = note_service.get_note(encounter_id)
+    evidence = vision_service.list_encounter_evidence(encounter_id)
+    pdf_bytes = report_service.generate_pdf(encounter, note, evidence)
+    filename = f"consultation-report-{encounter.patient_id}.pdf"
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 @router.patch("/{encounter_id}/note", response_model=NoteResponse)

@@ -1,3 +1,4 @@
+import { getAuthHeaders } from './authClient';
 import { EncounterApiError } from './encounterClient';
 import { getApiBaseUrl } from './healthClient';
 import type { ApiErrorEnvelope } from '../types/encounter';
@@ -8,7 +9,7 @@ export async function fetchNote(encounterId: string): Promise<NoteRecord> {
     `${getApiBaseUrl()}/api/v1/encounters/${encounterId}/note`,
     {
       method: 'GET',
-      headers: { Accept: 'application/json' },
+      headers: { Accept: 'application/json', ...getAuthHeaders() },
     }
   );
 
@@ -34,6 +35,7 @@ export async function updateNote(
       headers: {
         Accept: 'application/json',
         'Content-Type': 'application/json',
+        ...getAuthHeaders(),
       },
       body: JSON.stringify(payload),
     }
@@ -58,7 +60,7 @@ export async function updateNote(
 export async function exportNoteMarkdown(encounterId: string): Promise<string> {
   const response = await fetch(
     `${getApiBaseUrl()}/api/v1/encounters/${encounterId}/export?format=md`,
-    { method: 'GET' }
+    { method: 'GET', headers: getAuthHeaders() }
   );
 
   if (!response.ok) {
@@ -70,4 +72,21 @@ export async function exportNoteMarkdown(encounterId: string): Promise<string> {
   }
 
   return response.text();
+}
+
+export async function downloadReportPdf(encounterId: string): Promise<Blob> {
+  const response = await fetch(
+    `${getApiBaseUrl()}/api/v1/encounters/${encounterId}/report.pdf`,
+    { method: 'GET', headers: getAuthHeaders() }
+  );
+
+  if (!response.ok) {
+    throw new EncounterApiError(
+      `Failed to download PDF report (${response.status})`,
+      'HTTP_ERROR',
+      response.status
+    );
+  }
+
+  return response.blob();
 }

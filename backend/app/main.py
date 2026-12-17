@@ -7,6 +7,7 @@ from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app.api.auth import router as auth_router
 from app.api.encounters import router as encounters_router
 from app.api.health import router as health_router
 from app.api.providers import router as providers_router
@@ -21,14 +22,17 @@ from app.orchestration.suggestion_orchestrator import (
 )
 from app.providers.registry import ProviderRegistry
 from app.schemas.error import ErrorDetail, ErrorResponse
+from app.services.auth_service import AuthError, AuthService
 from app.services.context_manager import ContextManager
 from app.services.document_service import DocumentService
+from app.services.email_service import EmailService
 from app.services.encounter_service import (
     EncounterNotFoundError,
     EncounterService,
     InvalidEncounterStateError,
 )
 from app.services.note_service import NoteNotFoundError, NoteService
+from app.services.report_service import ReportService
 from app.services.transcription_service import TranscriptionService
 from app.services.vision_service import VisionService
 from app.storage.encounter_repository import InMemoryEncounterRepository
@@ -50,6 +54,7 @@ def create_app() -> FastAPI:
     )
 
     provider_registry = ProviderRegistry(settings)
+    auth_service = AuthService(settings)
     inference_coordinator = InferenceCoordinator(
         sequential=settings.sequential_inference
     )
@@ -91,8 +96,11 @@ def create_app() -> FastAPI:
         note_repository=InMemoryNoteRepository(),
         llm_provider=lambda: provider_registry.llm,
     )
+    report_service = ReportService()
+    email_service = EmailService(settings)
 
     app.state.provider_registry = provider_registry
+    app.state.auth_service = auth_service
     app.state.inference_coordinator = inference_coordinator
     app.state.encounter_service = encounter_service
     app.state.vision_service = vision_service
@@ -101,13 +109,15 @@ def create_app() -> FastAPI:
     app.state.context_manager = context_manager
     app.state.suggestion_orchestrator = suggestion_orchestrator
     app.state.note_service = note_service
+    app.state.report_service = report_service
+    app.state.email_service = email_service
 
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origin_list,
         allow_credentials=False,
         allow_methods=["GET", "POST", "PATCH", "OPTIONS"],
-        allow_headers=["Content-Type"],
+        allow_headers=["Content-Type", "Authorization"],
     )
 
     @app.middleware("http")
@@ -211,7 +221,16 @@ def create_app() -> FastAPI:
             content=body.model_dump(),
         )
 
+    @app.exception_handler(AuthError)
+    async def handle_auth_error(_request: Request, exc: AuthError) -> JSONResponse:
+        body = ErrorResponse(error=ErrorDetail(code=exc.code, message=exc.message))
+        return JSONResponse(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            content=body.model_dump(),
+        )
+
     app.include_router(health_router)
+    app.include_router(auth_router)
     app.include_router(providers_router)
     app.include_router(encounters_router)
     log_event(

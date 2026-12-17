@@ -3,7 +3,9 @@
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
+from app.schemas.auth import DoctorProfile
 from app.schemas.encounter import (
+    EmailDeliveryStatus,
     EncounterCreateRequest,
     EncounterResponse,
     EncounterStatus,
@@ -42,13 +44,21 @@ class EncounterService:
     def __init__(self, repository: InMemoryEncounterRepository) -> None:
         self._repository = repository
 
-    def create_encounter(self, payload: EncounterCreateRequest) -> EncounterResponse:
+    def create_encounter(
+        self,
+        payload: EncounterCreateRequest,
+        doctor: DoctorProfile | None = None,
+    ) -> EncounterResponse:
         """Create a new encounter in the 'created' state."""
         encounter = EncounterResponse(
             encounter_id=uuid4(),
             status=EncounterStatus.CREATED,
             mode=payload.mode,
             locale=payload.locale,
+            patient_id=payload.patient_id.strip() or "DEMO-PAT-001",
+            doctor_email=doctor.email if doctor else None,
+            doctor_name=doctor.name if doctor else None,
+            email_delivery_status="not_requested",
             created_at=datetime.now(UTC),
             ended_at=None,
         )
@@ -108,6 +118,16 @@ class EncounterService:
         """Attach the generated note_id to a completed encounter."""
         encounter = self.get_encounter(encounter_id)
         updated = encounter.model_copy(update={"note_id": note_id})
+        return self._repository.save(updated)
+
+    def update_email_delivery_status(
+        self, encounter_id: UUID, delivery_status: EmailDeliveryStatus
+    ) -> EncounterResponse:
+        """Update the PDF report email delivery status on an encounter."""
+        encounter = self.get_encounter(encounter_id)
+        updated = encounter.model_copy(
+            update={"email_delivery_status": delivery_status}
+        )
         return self._repository.save(updated)
 
     def _transition(

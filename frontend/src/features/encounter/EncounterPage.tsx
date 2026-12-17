@@ -1,11 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CameraPanel } from '../../components/CameraPanel';
+import { GoogleSignInButton } from '../../components/GoogleSignInButton';
 import { NoteEditor } from '../../components/NoteEditor';
 import { ObservationPanel } from '../../components/ObservationPanel';
 import { StatusBar } from '../../components/StatusBar';
 import { SuggestionPanel } from '../../components/SuggestionPanel';
 import { TranscriptPanel } from '../../components/TranscriptPanel';
 import { useAudioCapture } from '../../hooks/useAudioCapture';
+import {
+  fetchAuthConfig,
+  getStoredDoctor,
+  signInWithGoogleIdToken,
+  signOutDoctor,
+} from '../../services/authClient';
 import {
   createEncounter,
   endEncounter,
@@ -18,12 +25,14 @@ import {
   uploadEncounterImage,
 } from '../../services/mediaClient';
 import {
+  downloadReportPdf,
   exportNoteMarkdown,
   fetchNote,
   updateNote,
 } from '../../services/noteClient';
 import { EncounterStreamClient } from '../../services/streamClient';
 import { generateSuggestion } from '../../services/suggestionClient';
+import type { AuthConfigResponse, DoctorProfile } from '../../types/auth';
 import type { Encounter } from '../../types/encounter';
 import type { EvidenceRecord, ImageCaptureSource } from '../../types/evidence';
 import type { NotePatchPayload, NoteRecord } from '../../types/note';
@@ -67,6 +76,41 @@ export function EncounterPage() {
   const [isSavingNote, setIsSavingNote] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<RightTab>('transcript');
+  const [patientId, setPatientId] = useState('DEMO-PAT-001');
+  const [doctor, setDoctor] = useState<DoctorProfile | null>(() =>
+    getStoredDoctor()
+  );
+  const [authConfig, setAuthConfig] = useState<AuthConfigResponse>({
+    auth_required: false,
+    google_client_id: import.meta.env.VITE_GOOGLE_CLIENT_ID || null,
+  });
+
+  useEffect(() => {
+    let active = true;
+    void fetchAuthConfig().then((cfg) => {
+      if (active) setAuthConfig(cfg);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleGoogleCredential = useCallback(async (idToken: string) => {
+    setErrorMessage(null);
+    try {
+      const session = await signInWithGoogleIdToken(idToken);
+      setDoctor(session.doctor);
+    } catch (error: unknown) {
+      setErrorMessage(
+        error instanceof Error ? error.message : 'Google sign-in failed.'
+      );
+    }
+  }, []);
+
+  function handleSignOut() {
+    void signOutDoctor();
+    setDoctor(null);
+  }
 
   const uploadAbortRef = useRef<AbortController | null>(null);
   const streamClientRef = useRef<EncounterStreamClient | null>(null);
@@ -207,6 +251,7 @@ export function EncounterPage() {
       const created = await createEncounter({
         mode: 'synthetic_demo',
         locale: 'en-IN',
+        patient_id: patientId,
       });
       return startEncounter(created.encounter_id);
     }, true);
@@ -285,6 +330,24 @@ export function EncounterPage() {
     } catch (error: unknown) {
       setErrorMessage(
         error instanceof Error ? error.message : 'Failed to export Markdown.'
+      );
+    }
+  }
+
+  async function handleDownloadPdf() {
+    if (!encounter) return;
+    setErrorMessage(null);
+    try {
+      const pdfBlob = await downloadReportPdf(encounter.encounter_id);
+      const url = URL.createObjectURL(pdfBlob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `consultation-report-${encounter.patient_id ?? 'DEMO'}.pdf`;
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (error: unknown) {
+      setErrorMessage(
+        error instanceof Error ? error.message : 'Failed to download PDF report.'
       );
     }
   }
@@ -395,6 +458,11 @@ export function EncounterPage() {
       errorMessage
   );
 
+  const startDisabledReason =
+    authConfig.auth_required && !doctor
+      ? 'Sign in with Google to start a visit'
+      : null;
+
   return (
     <div className="app-shell">
       <header className="app-header">
@@ -402,8 +470,32 @@ export function EncounterPage() {
           <h1>DocLens AI</h1>
           <p className="app-header__subtitle">
             Encounter status: <strong>{statusLabel}</strong>
+            {encounter ? ` · Patient: ${encounter.patient_id ?? patientId}` : ''}
             {encounter ? ` · ID: ${encounter.encounter_id}` : ''}
+            {encounter?.email_delivery_status &&
+            encounter.email_delivery_status !== 'not_requested'
+              ? ` · Report Email: ${encounter.email_delivery_status} (${encounter.doctor_email})`
+              : ''}
           </p>
+        </div>
+        <div className="app-header__auth">
+          {doctor ? (
+            <div className="doctor-badge">
+              <span>
+                Dr. {doctor.name} ({doctor.email})
+              </span>
+              <button type="button" className="btn" onClick={handleSignOut}>
+                Sign out
+              </button>
+            </div>
+          ) : (
+            <GoogleSignInButton
+              clientId={authConfig.google_client_id}
+              onCredential={(tok) => {
+                void handleGoogleCredential(tok);
+              }}
+            />
+          )}
         </div>
         <div className="safety-banner" role="note">
           Demo only — use synthetic data. Not for diagnosis or treatment.
@@ -476,6 +568,7 @@ export function EncounterPage() {
                 isSaving={isSavingNote}
                 onSaveNote={handleSaveNote}
                 onExportMarkdown={handleExportMarkdown}
+                onDownloadPdf={handleDownloadPdf}
               />
             )}
           </div>
@@ -486,6 +579,9 @@ export function EncounterPage() {
         status={encounter?.status ?? null}
         isSubmitting={isSubmitting}
         canReset={canResetDemo}
+        patientId={patientId}
+        onPatientIdChange={setPatientId}
+        startDisabledReason={startDisabledReason}
         onStartVisit={handleStartVisit}
         onPauseVisit={handlePauseVisit}
         onResumeVisit={handleResumeVisit}

@@ -1,3 +1,4 @@
+import { getAuthHeaders } from './authClient';
 import { EncounterApiError } from './encounterClient';
 import { getApiBaseUrl } from './healthClient';
 import type { ApiErrorEnvelope } from '../types/encounter';
@@ -12,6 +13,7 @@ export async function generateSuggestion(
       method: 'POST',
       headers: {
         Accept: 'application/json',
+        ...getAuthHeaders(),
       },
     }
   );
@@ -41,6 +43,7 @@ export async function fetchSuggestions(
       method: 'GET',
       headers: {
         Accept: 'application/json',
+        ...getAuthHeaders(),
       },
     }
   );

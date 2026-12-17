@@ -25,6 +25,20 @@ services:
         sync: false
       - key: GROQ_API_KEY
         sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: AUTH_SECRET_KEY
+        sync: false
+      - key: AUTH_REQUIRED
+        value: "true"
+      - key: EMAIL_PROVIDER
+        value: gmail_smtp
+      - key: GMAIL_SMTP_USER
+        sync: false
+      - key: GMAIL_SMTP_APP_PASSWORD
+        sync: false
+      - key: GMAIL_FROM_NAME
+        value: DocLens AI
 
   - type: web
     name: doclens-frontend
@@ -34,4 +48,6 @@ services:
     staticPublishPath: dist
     envVars:
       - key: VITE_API_BASE_URL
+        sync: false
+      - key: VITE_GOOGLE_CLIENT_ID
         sync: false

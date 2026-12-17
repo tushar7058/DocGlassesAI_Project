@@ -72,6 +72,18 @@ class Settings(BaseSettings):
     vision_timeout_seconds: float = 30.0
     stt_timeout_seconds: float = 20.0
 
+    # Doctor Google Sign-In & session settings
+    google_client_id: str | None = None
+    auth_secret_key: str = "dev-insecure-change-me-in-production"
+    auth_required: bool = False
+    session_ttl_seconds: int = 86400
+
+    # Google Gmail SMTP report delivery settings
+    email_provider: Literal["mock", "gmail_smtp"] = "mock"
+    gmail_smtp_user: str | None = None
+    gmail_smtp_app_password: str | None = None
+    gmail_from_name: str = "DocLens AI"
+
     model_config = SettingsConfigDict(
         env_file=_ENV_FILES,
         env_file_encoding="utf-8",

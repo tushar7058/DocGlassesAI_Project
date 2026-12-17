@@ -80,4 +80,20 @@ describe('NoteEditor', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Export Markdown' }));
     expect(onExportMarkdown).toHaveBeenCalledTimes(1);
   });
+
+  it('allows downloading PDF report when handler is provided', () => {
+    const onDownloadPdf = vi.fn().mockResolvedValue(undefined);
+    render(
+      <NoteEditor
+        note={makeNote()}
+        isSaving={false}
+        onSaveNote={vi.fn()}
+        onExportMarkdown={vi.fn()}
+        onDownloadPdf={onDownloadPdf}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Download PDF' }));
+    expect(onDownloadPdf).toHaveBeenCalledTimes(1);
+  });
 });

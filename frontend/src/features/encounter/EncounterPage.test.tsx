@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EncounterPage } from './EncounterPage';
+import * as authClient from '../../services/authClient';
 import * as encounterClient from '../../services/encounterClient';
 import * as healthClient from '../../services/healthClient';
 import type { Encounter } from '../../types/encounter';
@@ -23,6 +24,11 @@ describe('EncounterPage', () => {
       service: 'doclens-api',
       version: '0.1.0',
     });
+    vi.spyOn(authClient, 'fetchAuthConfig').mockResolvedValue({
+      auth_required: false,
+      google_client_id: null,
+    });
+    vi.spyOn(authClient, 'getStoredDoctor').mockReturnValue(null);
   });
 
   afterEach(() => {
@@ -132,5 +138,55 @@ describe('EncounterPage', () => {
     expect(screen.getByRole('button', { name: 'Pause' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'End Visit' })).toBeDisabled();
     expect(resetButton).toBeDisabled();
+  });
+
+  it('passes custom Patient ID on start and displays doctor badge and email delivery status', async () => {
+    vi.spyOn(authClient, 'getStoredDoctor').mockReturnValue({
+      email: 'dr.ada@example.com',
+      name: 'Ada Lovelace',
+    });
+    const createSpy = vi
+      .spyOn(encounterClient, 'createEncounter')
+      .mockResolvedValue({
+        ...makeEncounter('created'),
+        patient_id: 'DEMO-PAT-555',
+        doctor_email: 'dr.ada@example.com',
+      });
+    vi.spyOn(encounterClient, 'startEncounter').mockResolvedValue({
+      ...makeEncounter('active'),
+      patient_id: 'DEMO-PAT-555',
+      doctor_email: 'dr.ada@example.com',
+    });
+    vi.spyOn(encounterClient, 'endEncounter').mockResolvedValue({
+      ...makeEncounter('completed'),
+      patient_id: 'DEMO-PAT-555',
+      doctor_email: 'dr.ada@example.com',
+      email_delivery_status: 'queued',
+    });
+
+    render(<EncounterPage />);
+
+    expect(
+      screen.getByText(/Dr\. Ada Lovelace \(dr\.ada@example\.com\)/i)
+    ).toBeInTheDocument();
+
+    const patientInput = screen.getByLabelText('Synthetic Patient ID');
+    fireEvent.change(patientInput, { target: { value: 'DEMO-PAT-555' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Start Visit' }));
+
+    await waitFor(() => {
+      expect(createSpy).toHaveBeenCalledWith({
+        mode: 'synthetic_demo',
+        locale: 'en-IN',
+        patient_id: 'DEMO-PAT-555',
+      });
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'End Visit' }));
+    await waitFor(() => {
+      expect(
+        screen.getByText(/Report Email: queued \(dr\.ada@example\.com\)/i)
+      ).toBeInTheDocument();
+    });
   });
 });

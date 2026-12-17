@@ -6,6 +6,7 @@ interface NoteEditorProps {
   isSaving: boolean;
   onSaveNote: (payload: NotePatchPayload) => Promise<void>;
   onExportMarkdown: () => Promise<void>;
+  onDownloadPdf?: () => Promise<void>;
 }
 
 export function NoteEditor({
@@ -13,6 +14,7 @@ export function NoteEditor({
   isSaving,
   onSaveNote,
   onExportMarkdown,
+  onDownloadPdf,
 }: NoteEditorProps) {
   const [chiefComplaint, setChiefComplaint] = useState('');
   const [hpi, setHpi] = useState('');
@@ -163,6 +165,17 @@ export function NoteEditor({
         >
           Export Markdown
         </button>
+        {onDownloadPdf && (
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              void onDownloadPdf();
+            }}
+          >
+            Download PDF
+          </button>
+        )}
       </div>
     </div>
   );

@@ -1,3 +1,4 @@
+import { getAuthHeaders } from './authClient';
 import { EncounterApiError } from './encounterClient';
 import { getApiBaseUrl } from './healthClient';
 import type { ApiErrorEnvelope } from '../types/encounter';
@@ -90,6 +91,7 @@ export async function uploadEncounterImage(
     `${getApiBaseUrl()}/api/v1/encounters/${encounterId}/images`,
     {
       method: 'POST',
+      headers: getAuthHeaders(),
       body: formData,
       signal,
     }
@@ -129,6 +131,7 @@ export async function uploadEncounterDocument(
     `${getApiBaseUrl()}/api/v1/encounters/${encounterId}/documents`,
     {
       method: 'POST',
+      headers: getAuthHeaders(),
       body: formData,
       signal,
     }
@@ -163,6 +166,7 @@ export async function fetchEncounterEvidence(
       method: 'GET',
       headers: {
         Accept: 'application/json',
+        ...getAuthHeaders(),
       },
     }
   );

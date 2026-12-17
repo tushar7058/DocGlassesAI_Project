@@ -7,6 +7,9 @@ interface StatusBarProps {
   status: EncounterStatus | null;
   isSubmitting: boolean;
   canReset: boolean;
+  patientId: string;
+  onPatientIdChange: (value: string) => void;
+  startDisabledReason?: string | null;
   onStartVisit: () => void;
   onPauseVisit: () => void;
   onResumeVisit: () => void;
@@ -18,6 +21,9 @@ export function StatusBar({
   status,
   isSubmitting,
   canReset,
+  patientId,
+  onPatientIdChange,
+  startDisabledReason,
   onStartVisit,
   onPauseVisit,
   onResumeVisit,
@@ -30,6 +36,9 @@ export function StatusBar({
         status={status}
         isSubmitting={isSubmitting}
         canReset={canReset}
+        patientId={patientId}
+        onPatientIdChange={onPatientIdChange}
+        startDisabledReason={startDisabledReason}
         onStartVisit={onStartVisit}
         onPauseVisit={onPauseVisit}
         onResumeVisit={onResumeVisit}

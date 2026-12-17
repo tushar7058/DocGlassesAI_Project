@@ -107,10 +107,14 @@ npm test
    - Start: `uvicorn app.main:app --host 0.0.0.0 --port $PORT`
    - Health check: `/health`
    - Set `CORS_ORIGINS` to your deployed frontend origin and configure `MODEL_PROFILE` plus any provider API keys (`GOOGLE_API_KEY`, `DEEPGRAM_API_KEY`, `ELEVENLABS_API_KEY`, `GROQ_API_KEY`) as secret environment variables in the Render dashboard.
+   - For **Google Doctor Login & Gmail PDF Report Delivery**, configure:
+     - `GOOGLE_CLIENT_ID` (Google Cloud OAuth 2.0 Web Client ID; also set `VITE_GOOGLE_CLIENT_ID` on `doclens-frontend`)
+     - `AUTH_SECRET_KEY` (strong random secret for signing session tokens) and `AUTH_REQUIRED=true`
+     - `EMAIL_PROVIDER=gmail_smtp`, `GMAIL_SMTP_USER` (your Gmail address), and `GMAIL_SMTP_APP_PASSWORD` (16-character Google App Password generated with 2-Step Verification enabled; use `EMAIL_PROVIDER=mock` for offline/local testing)
 2. **`doclens-frontend`** (`static`, `rootDir: frontend`):
    - Build: `npm install && npm run build`
    - Publish path: `dist`
-   - Set `VITE_API_BASE_URL` to your deployed `doclens-api` URL.
+   - Set `VITE_API_BASE_URL` to your deployed `doclens-api` URL and `VITE_GOOGLE_CLIENT_ID` to your Google OAuth Web Client ID.
 
 ### Structured JSON Logging on Render
 

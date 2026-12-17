@@ -2,9 +2,12 @@
 
 from datetime import datetime
 from enum import StrEnum
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field
+
+EmailDeliveryStatus = Literal["not_requested", "queued", "sent", "failed"]
 
 
 class EncounterStatus(StrEnum):
@@ -23,6 +26,7 @@ class EncounterCreateRequest(BaseModel):
 
     mode: str = Field(default="synthetic_demo", min_length=1, max_length=64)
     locale: str = Field(default="en-IN", min_length=2, max_length=32)
+    patient_id: str = Field(default="DEMO-PAT-001", min_length=1, max_length=64)
 
 
 class EncounterResponse(BaseModel):
@@ -32,6 +36,10 @@ class EncounterResponse(BaseModel):
     status: EncounterStatus
     mode: str
     locale: str
+    patient_id: str = "DEMO-PAT-001"
+    doctor_email: str | None = None
+    doctor_name: str | None = None
+    email_delivery_status: EmailDeliveryStatus = "not_requested"
     created_at: datetime
     ended_at: datetime | None = None
     note_id: UUID | None = None
