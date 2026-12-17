@@ -112,18 +112,35 @@ def create_app() -> FastAPI:
     app.state.report_service = report_service
     app.state.email_service = email_service
 
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=settings.cors_origin_list,
-        allow_credentials=False,
-        allow_methods=["GET", "POST", "PATCH", "OPTIONS"],
-        allow_headers=["Content-Type", "Authorization"],
-    )
-
     @app.middleware("http")
     async def log_http_requests(request: Request, call_next):
         start = time.perf_counter()
-        response = await call_next(request)
+        try:
+            response = await call_next(request)
+        except Exception as exc:  # noqa: BLE001
+            duration_ms = round((time.perf_counter() - start) * 1000, 2)
+            log_event(
+                logger,
+                logging.ERROR,
+                "unhandled_exception",
+                f"Unhandled {type(exc).__name__} on {request.method} {request.url.path}",
+                method=request.method,
+                path=request.url.path,
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                duration_ms=duration_ms,
+                error_code=type(exc).__name__,
+            )
+            body = ErrorResponse(
+                error=ErrorDetail(
+                    code="INTERNAL_SERVER_ERROR",
+                    message=f"Internal server error ({type(exc).__name__})",
+                )
+            )
+            return JSONResponse(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                content=body.model_dump(),
+            )
+
         duration_ms = round((time.perf_counter() - start) * 1000, 2)
         log_event(
             logger,
@@ -136,6 +153,14 @@ def create_app() -> FastAPI:
             duration_ms=duration_ms,
         )
         return response
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origin_list,
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "PATCH", "OPTIONS"],
+        allow_headers=["Content-Type", "Authorization"],
+    )
 
     @app.exception_handler(EncounterNotFoundError)
     async def handle_encounter_not_found(

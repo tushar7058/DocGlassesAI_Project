@@ -34,3 +34,24 @@ def test_health_cors_denies_unconfigured_origin() -> None:
 
     assert response.status_code == 200
     assert "access-control-allow-origin" not in response.headers
+
+
+def test_unhandled_exception_preserves_cors_headers() -> None:
+    """Unhandled 500 errors still pass through CORSMiddleware with structured JSON."""
+    app = create_app()
+
+    @app.get("/_boom")
+    def _boom() -> None:
+        raise RuntimeError("boom")
+
+    client = TestClient(app, raise_server_exceptions=False)
+    response = client.get("/_boom", headers={"Origin": "http://localhost:5173"})
+
+    assert response.status_code == 500
+    assert response.headers.get("access-control-allow-origin") == "http://localhost:5173"
+    assert response.json() == {
+        "error": {
+            "code": "INTERNAL_SERVER_ERROR",
+            "message": "Internal server error (RuntimeError)",
+        }
+    }
