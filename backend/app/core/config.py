@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     backend_host: str = "127.0.0.1"
     backend_port: int = 8000
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
+    max_image_bytes: int = 5 * 1024 * 1024
 
     model_config = SettingsConfigDict(
         env_file=".env",

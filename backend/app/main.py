@@ -7,13 +7,17 @@ from fastapi.responses import JSONResponse
 from app.api.encounters import router as encounters_router
 from app.api.health import router as health_router
 from app.core.config import get_settings
+from app.core.media_validation import InvalidMediaTypeError, PayloadTooLargeError
+from app.providers.vision.mock import MockVisionProvider
 from app.schemas.error import ErrorDetail, ErrorResponse
 from app.services.encounter_service import (
     EncounterNotFoundError,
     EncounterService,
     InvalidEncounterStateError,
 )
+from app.services.vision_service import VisionService
 from app.storage.encounter_repository import InMemoryEncounterRepository
+from app.storage.evidence_repository import InMemoryEvidenceRepository
 
 
 def create_app() -> FastAPI:
@@ -26,7 +30,17 @@ def create_app() -> FastAPI:
         description="Local-first synthetic clinical consultation simulator API.",
     )
 
-    app.state.encounter_service = EncounterService(InMemoryEncounterRepository())
+    encounter_service = EncounterService(InMemoryEncounterRepository())
+    evidence_repository = InMemoryEvidenceRepository()
+    vision_service = VisionService(
+        encounter_service=encounter_service,
+        evidence_repository=evidence_repository,
+        vision_provider=MockVisionProvider(),
+        max_image_bytes=settings.max_image_bytes,
+    )
+
+    app.state.encounter_service = encounter_service
+    app.state.vision_service = vision_service
 
     app.add_middleware(
         CORSMiddleware,
@@ -57,6 +71,30 @@ def create_app() -> FastAPI:
         )
         return JSONResponse(
             status_code=status.HTTP_409_CONFLICT,
+            content=body.model_dump(),
+        )
+
+    @app.exception_handler(InvalidMediaTypeError)
+    async def handle_invalid_media_type(
+        _request: Request, exc: InvalidMediaTypeError
+    ) -> JSONResponse:
+        body = ErrorResponse(
+            error=ErrorDetail(code="INVALID_MEDIA_TYPE", message=str(exc))
+        )
+        return JSONResponse(
+            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            content=body.model_dump(),
+        )
+
+    @app.exception_handler(PayloadTooLargeError)
+    async def handle_payload_too_large(
+        _request: Request, exc: PayloadTooLargeError
+    ) -> JSONResponse:
+        body = ErrorResponse(
+            error=ErrorDetail(code="PAYLOAD_TOO_LARGE", message=str(exc))
+        )
+        return JSONResponse(
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
             content=body.model_dump(),
         )
 
