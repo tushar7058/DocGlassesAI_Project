@@ -34,8 +34,7 @@ from app.schemas.stream import (
     StreamErrorEvent,
 )
 from app.schemas.suggestion import SuggestionCreatedEvent, SuggestionResponse
-from app.schemas.suggestion import SuggestionCreatedEvent, SuggestionResponse
-from app.orchestration.suggestion_orchestrator import SuggestionOrchestrator
+from app.services.document_service import DocumentService
 from app.services.encounter_service import (
     EncounterNotFoundError,
     EncounterService,
@@ -55,6 +54,11 @@ def get_encounter_service(request: Request) -> EncounterService:
 def get_vision_service(request: Request) -> VisionService:
     """Resolve the application-scoped VisionService."""
     return request.app.state.vision_service
+
+
+def get_document_service(request: Request) -> DocumentService:
+    """Resolve the application-scoped DocumentService."""
+    return request.app.state.document_service
 
 
 def get_suggestion_orchestrator(request: Request) -> SuggestionOrchestrator:
@@ -135,6 +139,29 @@ async def upload_encounter_image(
         image_bytes=image_bytes,
         declared_content_type=file.content_type,
         source=source,
+        captured_at=captured_at,
+    )
+
+
+@router.post(
+    "/{encounter_id}/documents",
+    response_model=EvidenceResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def upload_encounter_document(
+    encounter_id: UUID,
+    document_service: Annotated[DocumentService, Depends(get_document_service)],
+    file: Annotated[UploadFile, File(...)],
+    captured_at: Annotated[datetime | None, Form()] = None,
+) -> EvidenceResponse:
+    """Upload a synthetic PDF, JPEG, or PNG report for an active encounter."""
+    document_bytes = await read_upload_bounded(
+        file, document_service.max_document_bytes
+    )
+    return document_service.process_document(
+        encounter_id=encounter_id,
+        document_bytes=document_bytes,
+        declared_content_type=file.content_type,
         captured_at=captured_at,
     )
 

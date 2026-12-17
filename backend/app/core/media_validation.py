@@ -6,6 +6,10 @@ ALLOWED_IMAGE_MIME_TYPES: frozenset[str] = frozenset(
     {"image/jpeg", "image/png", "image/webp"}
 )
 
+ALLOWED_DOCUMENT_MIME_TYPES: frozenset[str] = frozenset(
+    {"application/pdf", "image/jpeg", "image/png"}
+)
+
 _MIME_ALIASES: dict[str, str] = {
     "image/jpg": "image/jpeg",
 }
@@ -60,6 +64,16 @@ def detect_image_mime_type(data: bytes) -> str | None:
     return None
 
 
+def detect_document_mime_type(data: bytes) -> str | None:
+    """Detect PDF, JPEG, or PNG from magic bytes, or return None."""
+    if len(data) >= 5 and data[:5] == b"%PDF-":
+        return "application/pdf"
+    detected_image = detect_image_mime_type(data)
+    if detected_image in {"image/jpeg", "image/png"}:
+        return detected_image
+    return None
+
+
 def validate_image_upload(
     data: bytes,
     declared_content_type: str | None,
@@ -87,6 +101,35 @@ def validate_image_upload(
     if detected_mime is None or detected_mime != normalized_mime:
         raise InvalidMediaTypeError(
             "Image file signature does not match declared JPEG, PNG, or WebP type."
+        )
+
+    return detected_mime
+
+
+def validate_document_upload(
+    data: bytes,
+    declared_content_type: str | None,
+    max_bytes: int,
+) -> str:
+    """Validate document size, declared MIME type, and PDF/JPEG/PNG signature."""
+    if len(data) == 0:
+        raise InvalidMediaTypeError("Uploaded document payload is empty.")
+
+    if len(data) > max_bytes:
+        raise PayloadTooLargeError(
+            f"Document payload exceeds maximum allowed size of {max_bytes} bytes."
+        )
+
+    normalized_mime = normalize_image_mime_type(declared_content_type)
+    if normalized_mime not in ALLOWED_DOCUMENT_MIME_TYPES:
+        raise InvalidMediaTypeError(
+            f"Unsupported document media type '{declared_content_type or 'unknown'}'."
+        )
+
+    detected_mime = detect_document_mime_type(data)
+    if detected_mime is None or detected_mime != normalized_mime:
+        raise InvalidMediaTypeError(
+            "Document file signature does not match declared PDF, JPEG, or PNG type."
         )
 
     return detected_mime

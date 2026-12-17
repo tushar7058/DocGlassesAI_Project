@@ -15,12 +15,14 @@ from app.orchestration.suggestion_orchestrator import (
     SuggestionOrchestrator,
 )
 from app.providers.llm.mock import MockLanguageModelProvider
+from app.providers.ocr.mock import MockOCRProvider
 from app.providers.stt.base import SpeechToTextProvider
 from app.providers.stt.faster_whisper import FasterWhisperProvider
 from app.providers.stt.mock import MockSpeechToTextProvider
 from app.providers.vision.mock import MockVisionProvider
 from app.schemas.error import ErrorDetail, ErrorResponse
 from app.services.context_manager import ContextManager
+from app.services.document_service import DocumentService
 from app.services.encounter_service import (
     EncounterNotFoundError,
     EncounterService,
@@ -58,6 +60,13 @@ def create_app() -> FastAPI:
         vision_provider=MockVisionProvider(),
         max_image_bytes=settings.max_image_bytes,
     )
+    document_service = DocumentService(
+        encounter_service=encounter_service,
+        evidence_repository=evidence_repository,
+        ocr_provider=MockOCRProvider(),
+        max_document_bytes=settings.max_document_bytes,
+        max_pdf_pages=settings.max_pdf_pages,
+    )
     transcription_service = TranscriptionService(
         encounter_service=encounter_service,
         evidence_repository=evidence_repository,
@@ -77,6 +86,7 @@ def create_app() -> FastAPI:
 
     app.state.encounter_service = encounter_service
     app.state.vision_service = vision_service
+    app.state.document_service = document_service
     app.state.stt_provider = stt_provider
     app.state.transcription_service = transcription_service
     app.state.context_manager = context_manager

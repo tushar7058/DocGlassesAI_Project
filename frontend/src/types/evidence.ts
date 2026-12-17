@@ -15,12 +15,21 @@ export interface ImageEvidenceContent {
   limitations: string;
 }
 
+export interface DocumentEvidenceContent {
+  mime_type: string;
+  text: string;
+  pages: number;
+  page_texts?: Array<{ page: number; text: string }>;
+  review_required: boolean;
+  notice: string;
+}
+
 export interface EvidenceRecord {
   evidence_id: string;
   encounter_id: string;
   source_type: EvidenceSourceType;
   captured_at: string;
-  content: ImageEvidenceContent;
+  content: ImageEvidenceContent | DocumentEvidenceContent;
   provider: string;
   model_version: string | null;
   confidence: number | null;

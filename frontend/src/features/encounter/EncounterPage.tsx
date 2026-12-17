@@ -12,7 +12,10 @@ import {
   resumeEncounter,
   startEncounter,
 } from '../../services/encounterClient';
-import { uploadEncounterImage } from '../../services/mediaClient';
+import {
+  uploadEncounterDocument,
+  uploadEncounterImage,
+} from '../../services/mediaClient';
 import { EncounterStreamClient } from '../../services/streamClient';
 import { generateSuggestion } from '../../services/suggestionClient';
 import type { Encounter } from '../../types/encounter';
@@ -249,6 +252,39 @@ export function EncounterPage() {
     }
   }
 
+  async function handleSubmitDocument(file: Blob, filename: string) {
+    if (!encounter) return;
+    uploadAbortRef.current?.abort();
+    const controller = new AbortController();
+    uploadAbortRef.current = controller;
+
+    setIsUploadingImage(true);
+    setErrorMessage(null);
+    try {
+      const evidence = await uploadEncounterDocument(
+        encounter.encounter_id,
+        file,
+        filename,
+        controller.signal
+      );
+      setObservations((prev) => [evidence, ...prev]);
+      setActiveTab('observations');
+    } catch (error: unknown) {
+      if (controller.signal.aborted) {
+        return;
+      }
+      const message =
+        error instanceof Error ? error.message : 'Document upload failed.';
+      setErrorMessage(message);
+      throw error;
+    } finally {
+      if (uploadAbortRef.current === controller) {
+        uploadAbortRef.current = null;
+      }
+      setIsUploadingImage(false);
+    }
+  }
+
   function handleGenerateSuggestion() {
     if (!encounter) return;
     setIsGeneratingSuggestion(true);
@@ -309,6 +345,7 @@ export function EncounterPage() {
           isEncounterActive={isEncounterActive}
           isUploading={isUploadingImage}
           onSubmitImage={handleSubmitImage}
+          onSubmitDocument={handleSubmitDocument}
         />
 
         <section className="panel" aria-label="Consultation context panel">

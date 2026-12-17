@@ -335,6 +335,18 @@ body {
   color: #0f172a;
 }
 
+.observation-card__document-text {
+  margin: 0 0 0.5rem;
+  padding: 0.5rem;
+  background-color: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.25rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.8125rem;
+  white-space: pre-wrap;
+  color: #0f172a;
+}
+
 .observation-card__meta {
   margin: 0 0 0.375rem;
   font-size: 0.75rem;

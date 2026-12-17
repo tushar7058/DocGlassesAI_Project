@@ -1,6 +1,9 @@
 import { type ChangeEvent, useEffect, useRef, useState } from 'react';
 import { useCamera } from '../hooks/useCamera';
-import { validateClientImageFile } from '../services/mediaClient';
+import {
+  validateClientDocumentFile,
+  validateClientImageFile,
+} from '../services/mediaClient';
 import type { ImageCaptureSource } from '../types/evidence';
 
 interface CameraPanelProps {
@@ -11,6 +14,7 @@ interface CameraPanelProps {
     source: ImageCaptureSource,
     filename: string
   ) => Promise<void>;
+  onSubmitDocument?: (file: Blob, filename: string) => Promise<void>;
   captureFrame?: (video: HTMLVideoElement) => Promise<Blob>;
 }
 
@@ -45,6 +49,7 @@ export function CameraPanel({
   isEncounterActive,
   isUploading,
   onSubmitImage,
+  onSubmitDocument,
   captureFrame = defaultCaptureFrame,
 }: CameraPanelProps) {
   const { stream, permissionState, errorMessage } = useCamera(isEncounterActive);
@@ -90,6 +95,27 @@ export function CameraPanel({
     } catch (error: unknown) {
       setLocalError(
         error instanceof Error ? error.message : 'Failed to upload image.'
+      );
+    }
+  }
+
+  async function handleDocumentChange(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file || !onSubmitDocument) return;
+    setLocalError(null);
+
+    const validationError = validateClientDocumentFile(file);
+    if (validationError) {
+      setLocalError(validationError);
+      return;
+    }
+
+    try {
+      await onSubmitDocument(file, file.name);
+    } catch (error: unknown) {
+      setLocalError(
+        error instanceof Error ? error.message : 'Failed to upload document.'
       );
     }
   }
@@ -162,6 +188,23 @@ export function CameraPanel({
             className="sr-only"
           />
         </label>
+
+        {onSubmitDocument && (
+          <label
+            className={`btn ${!isEncounterActive || isUploading ? 'btn--disabled' : ''}`}
+          >
+            Upload Synthetic Report
+            <input
+              type="file"
+              accept="application/pdf,image/jpeg,image/png"
+              disabled={!isEncounterActive || isUploading}
+              onChange={(event) => {
+                void handleDocumentChange(event);
+              }}
+              className="sr-only"
+            />
+          </label>
+        )}
       </div>
     </section>
   );

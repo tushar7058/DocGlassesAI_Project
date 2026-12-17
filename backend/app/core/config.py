@@ -15,6 +15,8 @@ class Settings(BaseSettings):
     backend_port: int = 8000
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
     max_image_bytes: int = 5 * 1024 * 1024
+    max_document_bytes: int = 10 * 1024 * 1024
+    max_pdf_pages: int = 10
     max_audio_chunk_bytes: int = 512 * 1024
     stt_provider: str = "mock"
     suggestion_debounce_seconds: float = 0.5

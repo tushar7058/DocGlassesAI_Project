@@ -107,4 +107,32 @@ describe('CameraPanel', () => {
     });
     expect(onSubmitImage).not.toHaveBeenCalled();
   });
+
+  it('submits synthetic PDF document via Upload Synthetic Report control', async () => {
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getUserMedia: vi.fn().mockRejectedValue(new Error('No cam')) },
+    });
+
+    const onSubmitDocument = vi.fn().mockResolvedValue(undefined);
+
+    render(
+      <CameraPanel
+        isEncounterActive={true}
+        isUploading={false}
+        onSubmitImage={vi.fn()}
+        onSubmitDocument={onSubmitDocument}
+      />
+    );
+
+    const docInput = screen.getByLabelText(/Upload Synthetic Report/i);
+    const pdfFile = new File(['%PDF-1.4'], 'lab.pdf', {
+      type: 'application/pdf',
+    });
+    fireEvent.change(docInput, { target: { files: [pdfFile] } });
+
+    await waitFor(() => {
+      expect(onSubmitDocument).toHaveBeenCalledWith(pdfFile, 'lab.pdf');
+    });
+  });
 });
