@@ -25,3 +25,12 @@ def test_health_cors_allows_configured_origin() -> None:
 
     assert response.status_code == 200
     assert response.headers.get("access-control-allow-origin") == "http://localhost:5173"
+
+
+def test_health_cors_denies_unconfigured_origin() -> None:
+    """GET /health does not grant CORS access to untrusted origins."""
+    client = TestClient(create_app())
+    response = client.get("/health", headers={"Origin": "https://untrusted.example"})
+
+    assert response.status_code == 200
+    assert "access-control-allow-origin" not in response.headers
