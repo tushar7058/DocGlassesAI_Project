@@ -36,6 +36,16 @@ def test_end_visit_generates_pdf_report_and_emails_signed_in_doctor() -> None:
 
     assert client.post(f"/api/v1/encounters/{enc_id}/start", headers=headers).status_code == 200
 
+    # Upload an image so evidence_items is non-empty during PDF generation
+    png_header = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+    img_resp = client.post(
+        f"/api/v1/encounters/{enc_id}/images",
+        headers=headers,
+        files={"file": ("sample.png", png_header, "image/png")},
+        data={"source": "user_upload"},
+    )
+    assert img_resp.status_code == 201
+
     ended = client.post(f"/api/v1/encounters/{enc_id}/end", headers=headers)
     assert ended.status_code == 200
     assert ended.json()["email_delivery_status"] in {"queued", "sent"}

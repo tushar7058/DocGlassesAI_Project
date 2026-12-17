@@ -140,7 +140,7 @@ class ReportService:
             write_heading("Evidence References")
             for ev in evidence_items:
                 write_wrapped(
-                    f"[{ev.modality}] {ev.source} ({ev.evidence_id}) @ {ev.captured_at.isoformat()}",
+                    f"[{ev.source_type.value}] {ev.provider} ({ev.evidence_id}) @ {ev.captured_at.isoformat()}",
                     prefix="- ",
                 )
 
