@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { CameraPanel } from '../../components/CameraPanel';
 import { ObservationPanel } from '../../components/ObservationPanel';
 import { StatusBar } from '../../components/StatusBar';
+import { TranscriptPanel } from '../../components/TranscriptPanel';
+import { useAudioCapture } from '../../hooks/useAudioCapture';
 import {
   createEncounter,
   endEncounter,
@@ -10,26 +12,129 @@ import {
   startEncounter,
 } from '../../services/encounterClient';
 import { uploadEncounterImage } from '../../services/mediaClient';
+import { EncounterStreamClient } from '../../services/streamClient';
 import type { Encounter } from '../../types/encounter';
 import type { EvidenceRecord, ImageCaptureSource } from '../../types/evidence';
+import type {
+  StreamConnectionState,
+  StreamServerEvent,
+  TranscriptSegment,
+} from '../../types/transcript';
 
 type RightTab = 'transcript' | 'observations' | 'suggestions' | 'note';
+
+export function upsertTranscriptSegment(
+  prev: TranscriptSegment[],
+  incoming: TranscriptSegment
+): TranscriptSegment[] {
+  const existingIndex = prev.findIndex(
+    (item) =>
+      item.segment_id === incoming.segment_id ||
+      item.sequence === incoming.sequence
+  );
+  if (existingIndex === -1) {
+    return [...prev, incoming];
+  }
+  const next = [...prev];
+  next[existingIndex] = incoming;
+  return next;
+}
 
 export function EncounterPage() {
   const [encounter, setEncounter] = useState<Encounter | null>(null);
   const [observations, setObservations] = useState<EvidenceRecord[]>([]);
+  const [segments, setSegments] = useState<TranscriptSegment[]>([]);
+  const [streamState, setStreamState] =
+    useState<StreamConnectionState>('disconnected');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isUploadingImage, setIsUploadingImage] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<RightTab>('transcript');
+
   const uploadAbortRef = useRef<AbortController | null>(null);
+  const streamClientRef = useRef<EncounterStreamClient | null>(null);
+
+  const encounterId = encounter?.encounter_id ?? null;
+  const isEncounterActive = encounter?.status === 'active';
+
+  const handleStreamEvent = useCallback((event: StreamServerEvent) => {
+    if (event.type === 'transcript.partial' || event.type === 'transcript.final') {
+      setSegments((prev) =>
+        upsertTranscriptSegment(prev, {
+          segment_id: event.segment_id,
+          sequence: event.sequence,
+          text: event.text,
+          is_final: event.is_final,
+          start_ms: event.start_ms,
+          end_ms: event.end_ms,
+          evidence_id:
+            event.type === 'transcript.final' ? event.evidence_id : undefined,
+        })
+      );
+    } else if (event.type === 'error') {
+      setErrorMessage(event.message);
+    }
+  }, []);
 
   useEffect(() => {
-    if (encounter?.status !== 'active') {
+    if (!encounterId || !isEncounterActive) {
+      streamClientRef.current?.close();
+      streamClientRef.current = null;
+      return;
+    }
+
+    const client = new EncounterStreamClient({
+      encounterId,
+      onEvent: handleStreamEvent,
+      onStateChange: setStreamState,
+    });
+    streamClientRef.current = client;
+    client.connect();
+
+    return () => {
+      client.close();
+      if (streamClientRef.current === client) {
+        streamClientRef.current = null;
+      }
+    };
+  }, [encounterId, isEncounterActive, handleStreamEvent]);
+
+  const handleAudioStart = useCallback(() => {
+    streamClientRef.current?.sendJson({
+      type: 'audio.start',
+      sample_rate: 16000,
+      encoding: 'pcm_s16le',
+      channels: 1,
+    });
+  }, []);
+
+  const handleAudioChunk = useCallback((sequence: number, data: string) => {
+    streamClientRef.current?.sendJson({
+      type: 'audio.chunk',
+      sequence,
+      timestamp: new Date().toISOString(),
+      encoding: 'pcm_s16le',
+      data,
+    });
+  }, []);
+
+  const handleAudioStop = useCallback(() => {
+    streamClientRef.current?.sendJson({ type: 'audio.stop' });
+  }, []);
+
+  const { errorMessage: micPermissionError } = useAudioCapture({
+    isActive: isEncounterActive,
+    onAudioChunk: handleAudioChunk,
+    onAudioStart: handleAudioStart,
+    onAudioStop: handleAudioStop,
+  });
+
+  useEffect(() => {
+    if (!isEncounterActive) {
       uploadAbortRef.current?.abort();
       uploadAbortRef.current = null;
     }
-  }, [encounter?.status]);
+  }, [isEncounterActive]);
 
   useEffect(() => {
     return () => {
@@ -48,6 +153,7 @@ export function EncounterPage() {
       setEncounter(updated);
       if (resetEvidence) {
         setObservations([]);
+        setSegments([]);
       }
     } catch (error: unknown) {
       const message =
@@ -122,7 +228,6 @@ export function EncounterPage() {
   }
 
   const statusLabel = encounter ? encounter.status : 'idle';
-  const isEncounterActive = encounter?.status === 'active';
 
   return (
     <div className="app-shell">
@@ -181,9 +286,11 @@ export function EncounterPage() {
 
           <div className="panel__body" role="tabpanel">
             {activeTab === 'transcript' && (
-              <div className="panel__placeholder">
-                <p>Live speech transcription will appear here in Milestone 3.</p>
-              </div>
+              <TranscriptPanel
+                segments={segments}
+                micPermissionError={micPermissionError}
+                streamState={streamState}
+              />
             )}
             {activeTab === 'observations' && (
               <ObservationPanel observations={observations} />

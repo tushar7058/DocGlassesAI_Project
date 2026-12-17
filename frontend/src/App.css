@@ -347,3 +347,49 @@ body {
   font-weight: 600;
   color: #92400e;
 }
+
+.transcript-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  flex: 1;
+}
+
+.transcript-panel__status {
+  font-size: 0.8125rem;
+  color: #475569;
+}
+
+.transcript-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.transcript-item {
+  border: 1px solid #cbd5e1;
+  border-radius: 0.375rem;
+  padding: 0.625rem 0.75rem;
+  background-color: #f8fafc;
+  font-size: 0.9375rem;
+}
+
+.transcript-item--partial {
+  border-style: dashed;
+  color: #475569;
+}
+
+.transcript-item__time {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.8125rem;
+  color: #64748b;
+}
+
+.transcript-item__badge {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #0f172a;
+}

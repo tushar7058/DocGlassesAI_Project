@@ -6,8 +6,12 @@ from fastapi.responses import JSONResponse
 
 from app.api.encounters import router as encounters_router
 from app.api.health import router as health_router
+from app.api.providers import router as providers_router
 from app.core.config import get_settings
 from app.core.media_validation import InvalidMediaTypeError, PayloadTooLargeError
+from app.providers.stt.base import SpeechToTextProvider
+from app.providers.stt.faster_whisper import FasterWhisperProvider
+from app.providers.stt.mock import MockSpeechToTextProvider
 from app.providers.vision.mock import MockVisionProvider
 from app.schemas.error import ErrorDetail, ErrorResponse
 from app.services.encounter_service import (
@@ -15,9 +19,16 @@ from app.services.encounter_service import (
     EncounterService,
     InvalidEncounterStateError,
 )
+from app.services.transcription_service import TranscriptionService
 from app.services.vision_service import VisionService
 from app.storage.encounter_repository import InMemoryEncounterRepository
 from app.storage.evidence_repository import InMemoryEvidenceRepository
+
+
+def _build_stt_provider(provider_name: str) -> SpeechToTextProvider:
+    if provider_name.strip().lower() == "faster_whisper":
+        return FasterWhisperProvider()
+    return MockSpeechToTextProvider()
 
 
 def create_app() -> FastAPI:
@@ -32,15 +43,24 @@ def create_app() -> FastAPI:
 
     encounter_service = EncounterService(InMemoryEncounterRepository())
     evidence_repository = InMemoryEvidenceRepository()
+    stt_provider = _build_stt_provider(settings.stt_provider)
     vision_service = VisionService(
         encounter_service=encounter_service,
         evidence_repository=evidence_repository,
         vision_provider=MockVisionProvider(),
         max_image_bytes=settings.max_image_bytes,
     )
+    transcription_service = TranscriptionService(
+        encounter_service=encounter_service,
+        evidence_repository=evidence_repository,
+        stt_provider=stt_provider,
+        max_audio_chunk_bytes=settings.max_audio_chunk_bytes,
+    )
 
     app.state.encounter_service = encounter_service
     app.state.vision_service = vision_service
+    app.state.stt_provider = stt_provider
+    app.state.transcription_service = transcription_service
 
     app.add_middleware(
         CORSMiddleware,
@@ -99,6 +119,7 @@ def create_app() -> FastAPI:
         )
 
     app.include_router(health_router)
+    app.include_router(providers_router)
     app.include_router(encounters_router)
     return app
 
